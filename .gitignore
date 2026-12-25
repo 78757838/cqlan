@@ -1,0 +1,21 @@
+# build outputs
+/bin/
+/dist/
+*.exe
+*.dll
+*.sys
+*.fpk
+*.ipk
+*.apk
+*.deb
+*.rpm
+*.zip
+# local secrets / runtime state
+*.key
+*.cqlan
+server.yaml
+state.json
+*.log
+# IDE
+.idea/
+.vscode/
