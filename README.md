@@ -6,7 +6,7 @@ CQ-LAN 通用异地组网：**服务端一键部署** + **Karing 终端订阅** 
 - Windows 10/11 x64：`CQ-LAN.exe` 单文件客户端（rawgre GRE/47 高速通道，支持“允许访问本地局域网”）。
 - 固定站点（OpenWrt / fnOS / Synology DSM / Linux 网关）：沿用 rawgre 客户端与 `allow_lan`。
 
-> 状态：**S0 规范与骨架**（服务端、Windows 客户端与安装脚本实现中）。
+> 状态：**S0 完成**（规范/骨架 + Windows GRE/47 与 allow_lan 探针验证）；S1 服务端实现中。
 
 ## 目录
 

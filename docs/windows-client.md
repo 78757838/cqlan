@@ -60,6 +60,40 @@
 - 单文件 exe（未签名）；`CQ-LAN.exe --selftest` 用于 CI/发布前校验（配置模板、组件哈希、wintun 可加载性）。
 - 门户 `/portal` 提供通用 exe 下载与专属 exe 生成命令；版本号写入 exe 资源与 `cqlan 版本`。
 
-## 7. Spike 记录（待补充）
-- [ ] GRE/47：WinDivert / raw socket 实测结论与数据
-- [ ] allow_lan：WinNAT / WinDivert 实测结论与数据
+## 7. Spike 记录（2026-12-25 实测，Windows 10 Pro 22H2 19045）
+
+### 7.1 GRE/47 传输：管理员 raw socket 可用（无需 WinDivert）
+- 创建 `socket(AF_INET, SOCK_RAW, 47)` + `IP_HDRINCL`，发送自构造 IPv4 proto47 包、接收绑定协议 47：
+  - 本机回环发送/接收成功（37 字节 payload 原样返回）。
+  - 经真实网卡转发：本机 `192.168.200.161` 发 proto47 到 `192.168.88.61`（经现有 rawgre 隧道到 CT127 探针回显器），
+    CT127 收到并回显，Windows raw socket 收到 `CQLAN-PROBE-ECHO:...`（sent 42B / recv 39B，一次成功）。
+- 结论：Windows 客户端外层传输直接使用 raw socket（管理员权限），仅需内嵌 `wintun.dll`，不需要 WinDivert。
+  脚本见 `probes/win-gre/local_test.py`、`remote_test.py`。
+
+### 7.2 allow_lan：WinNAT + 接口转发可行（需 /32 隧道地址）
+- wintun 纯 Go 绑定可用（`internal/wintun`，加载 `wintun.dll` 0.14 / driver 0xE；创建/会话收/发均验证）。
+- 关键配置：
+  1. wintun 网卡隧道地址必须配置为 **/32**（`netsh ... set address ... address=100.100.100.13/32 gateway=none`），
+     再显式加路由：`netsh interface ipv4 add route prefix=<cidr> interface=CQ-LAN nexthop=0.0.0.0 metric=5 store=active`
+     （含 `routes` 全部网段 + `tunnel_cidr`）。
+     > 用 /24 时其直连子网与 WinNAT 内部前缀冲突，网卡会变 `Disconnected`、地址 `Tentative`、路由消失，NAT 回程被误路由到默认网关。
+  2. 对 `CQ-LAN` 与物理 LAN 网卡：`forwarding=enabled`、`weakhostreceive=enabled`、`weakhostsend=enabled`（netsh ipv4 set interface）。
+  3. 对每个源网段（`tunnel_cidr` + 邀请 `routes` 中的各网段）创建一个 WinNAT：
+     `New-NetNat -Name CQLAN-<n> -InternalIPInterfaceAddressPrefix <cidr>`（多实例并存工作正常）。
+- 实测结果：
+  - 注入（视为隧道来包）`100.100.100.1 → 192.168.200.254`（LAN 网关）：WinNAT 转成 `192.168.200.161 → .254`
+    发出，网关回包，WinNAT 反向转回并进入 wintun 会话读取到 `192.168.200.254 → 100.100.100.1 icmp echo reply` ✓。
+  - 第二个源前缀 `192.168.88.0/24`：注入 `192.168.88.50 → 192.168.200.254`（并加 `192.168.88.0/24` 走 wintun 的路由），
+    同样收到回程 `192.168.200.254 → 192.168.88.50` ✓。
+  - 本地投递：`/32` + weakhost 后，注入 `100.100.100.1 → 192.168.200.161`（Windows 的 LAN IP）能收到 Windows 的
+    ICMP echo reply（经 wintun 回到会话）✓；注入到隧道地址 `100.100.100.13` 本身未见本机回应，因此对外应通过
+    **LAN IP / LAN CIDR** 访问 Windows（`allow_lan` 登记 `lan_cidrs` 即覆盖），隧道 IP 仅作路由/对端标识。
+- 未验证/待处理：测试机三个防火墙配置档当前为关闭；正式客户端需加 Windows 防火墙放行规则（转发 + 本机服务）并在
+  防火墙开启状态下回归；WinNAT 创建/删除需管理员（exe manifest 已要求）。
+- 结论：allow_lan 采用 **WinNAT + 接口转发 + /32 隧道地址 + 显式路由**，无需自研 WinDivert NAT。
+  清理：按名前缀 `CQLAN-*` 删除 NetNat，恢复 forwarding/weakhost，移除路由（退出/关闭开关时执行）。
+
+### 7.3 探针产物
+- `probes/win-gre/`：raw socket proto47 本机/远端测试脚本。
+- `probes/win-lan/main.go`：wintun + WinNAT + 转发综合探针（-mode inject/hold/forward；环境变量 PROBE_32/PROBE_SRC/PROBE_ROUTES/PROBE_SLEEP 等）。
+- 本次 spike 的 NAT/防火墙/转发/注册表设置均已还原（IPEnableRouter 回 0，无 CQLAN-PROBE* NetNat，无 CQ-TEST 网卡）。
