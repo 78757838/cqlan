@@ -35,7 +35,7 @@ jobs:
           env GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/cqlanwin
       - name: shell syntax check
         run: |
-          for f in scripts/*.sh packaging/openwrt/*.sh packaging/docker/*.sh; do
+          for f in scripts/*.sh packaging/openwrt/*.sh packaging/docker/*.sh packaging/synology/*.sh packaging/fnos/*.sh; do
             [ -f "$f" ] || continue
-            sh -n "$f" || exit 1
+            if head -n 1 "$f" | grep -q bash; then bash -n "$f" || exit 1; else sh -n "$f" || exit 1; fi
           done
