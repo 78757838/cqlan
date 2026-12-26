@@ -118,17 +118,17 @@
     <div class="step">
       <div class="n">1</div>
       <b>下载并安装客户端</b>
-      <p>手机 / 电脑：安装 Karing；路由器 / NAS / 飞牛 / Windows 网关：使用管理员提供的 CQ-LAN 网关客户端安装包。</p>
+      <p>手机 / 电脑：安装 Karing 个人客户端；路由器 / 群晖 / 飞牛 / Windows 电脑：下载对应的 CQ-LAN 网关客户端（下方「网关客户端与安装包」）。</p>
     </div>
     <div class="step">
       <div class="n">2</div>
       <b>管理员在后台添加客户端</b>
-      <p>管理员登录 <a href="{{.AdminURL}}">管理后台</a> 添加「个人客户端」生成订阅链接 / 二维码，或添加「网关客户端」生成邀请文件 <code>.cqlan</code>。</p>
+      <p>管理员登录 <a href="{{.AdminURL}}">管理后台</a> 添加「个人客户端」生成订阅链接 / 二维码，或添加「网关客户端」生成邀请链接（<code>cqlan://v1/…</code>）/ 邀请文件 <code>.cqlan</code>。</p>
     </div>
     <div class="step">
       <div class="n">3</div>
       <b>把连接信息导入客户端</b>
-      <p>个人客户端：Karing 扫二维码或导入订阅链接；网关客户端：导入 <code>.cqlan</code> 邀请（或扫邀请二维码）。完成后即可访问内网。</p>
+      <p>个人客户端：Karing 扫二维码或导入订阅链接。网关客户端：安装后在向导/状态页粘贴邀请链接（或导入 <code>.cqlan</code>），首次上线自动激活绑定；之后路由由服务端自动同步。</p>
     </div>
   </div>
 
@@ -145,7 +145,7 @@
   </div>
 
   {{if .LocalFiles}}
-  <h3 style="font-size:14px;margin:20px 0 8px;display:flex;align-items:center;gap:8px">本站安装包 <span class="tag gw">直接下载</span></h3>
+  <h3 style="font-size:14px;margin:20px 0 8px;display:flex;align-items:center;gap:8px">网关客户端与安装包 <span class="tag gw">直接下载</span></h3>
   <div class="downloads">
     {{range .LocalFiles}}
     <a class="dl" href="{{.URL}}">
@@ -161,11 +161,12 @@
   <h2 class="sec"><span class="bar"></span>网关客户端说明 <small>路由器 / NAS / 飞牛 / Windows 电脑作网关</small></h2>
   <div class="grid">
     <div class="note">
-      <b>网关客户端不在这里直接生成连接信息。</b><br>
-      它会把所在设备的一整片局域网共享给所有客户端访问，每台设备需要单独的密钥和网段配置。流程是：<br>
-      ① 管理员在管理后台「网关客户端」里添加设备并下载邀请文件（<code>.cqlan</code>）或二维码；<br>
-      ② 把邀请文件和对应安装包（OpenWrt / 群晖 / 飞牛应用 / Windows 客户端）拿到那台设备上部署；<br>
-      ③ 设备连上后，它所在网段会自动对所有个人客户端开放。
+      <b>网关客户端 = 把该设备所在局域网接入虚拟局域网。</b><br>
+      路由器、NAS、飞牛或 Windows 电脑安装网关客户端后，它所在网段会对所有客户端开放（默认只让虚拟局域网访问网关本机；需要共享整片局域网时在状态页打开「允许访问本地局域网」）。流程：<br>
+      ① 管理员在 <a href="{{.AdminURL}}">管理后台</a> 添加「网关客户端」，拿到邀请链接（<code>cqlan://v1/…</code>）；<br>
+      ② 在设备上安装对应安装包（OpenWrt 脚本 / 群晖套件 / 飞牛应用 / Linux 脚本 / Windows 单文件 exe）；<br>
+      ③ 在客户端向导或状态页里粘贴邀请（也可用命令行导入），首次上线自动激活绑定；<br>
+      ④ 之后路由变更由服务端自动同步；每份邀请只能绑定一台设备，换机请在后台解绑或重新生成邀请。
       <div><a class="btn ghost" href="{{.AdminURL}}">管理员去添加 →</a></div>
     </div>
     <div class="note">

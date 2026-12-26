@@ -106,18 +106,35 @@ func (s *Server) buildPortalData(cfg *config.Config, showInternal bool) portalDa
 func downloadNote(name string) string {
 	n := strings.ToLower(name)
 	switch {
+	case strings.HasPrefix(n, "cq-lan-fnos") && strings.HasSuffix(n, ".fpk"):
+		return "飞牛 fnOS 网关客户端（应用中心手动安装）"
+	case strings.HasPrefix(n, "cqlan-gateway") && strings.HasSuffix(n, ".spk"):
+		return "群晖 DSM 网关客户端套件"
+	case strings.Contains(n, "windows") && (strings.HasSuffix(n, ".exe") || strings.HasSuffix(n, ".zip")):
+		if mock := strings.HasSuffix(n, ".zip"); mock {
+			return "旧版 Windows 客户端（已停止维护，建议用 Karing 个人客户端）"
+		}
+		return "Windows 网关客户端（单文件，以管理员身份运行）"
+	case strings.HasSuffix(n, ".sh") && strings.Contains(n, "openwrt"):
+		return "OpenWrt 网关客户端安装脚本（SSH 执行）"
+	case strings.HasSuffix(n, ".sh") && strings.Contains(n, "gateway"):
+		return "Linux 网关客户端安装脚本（SSH 执行）"
+	case strings.HasSuffix(n, ".sh") && strings.Contains(n, "server"):
+		return "服务端一键安装脚本（全新机器部署用）"
 	case strings.HasSuffix(n, ".apk"):
-		return "Android 安装包（Karing）"
-	case strings.HasSuffix(n, ".exe"), strings.Contains(n, "windows"), strings.HasSuffix(n, ".msi"):
-		return "Windows 客户端"
+		return "Karing 安卓安装包（个人客户端）"
 	case strings.HasSuffix(n, ".fpk"):
-		return "飞牛 fnOS 应用包"
+		return "飞牛 fnOS 网关客户端（应用中心手动安装）"
+	case strings.HasSuffix(n, ".spk"):
+		return "群晖 DSM 网关客户端套件"
 	case strings.HasSuffix(n, ".ipk"):
 		return "OpenWrt 安装包"
 	case strings.HasSuffix(n, ".deb"):
 		return "Debian / Ubuntu 安装包"
 	case strings.HasSuffix(n, ".dmg"):
 		return "macOS 安装包"
+	case strings.HasSuffix(n, ".exe"), strings.HasSuffix(n, ".msi"):
+		return "Windows 客户端"
 	case strings.HasSuffix(n, ".zip"):
 		return "压缩包"
 	default:
