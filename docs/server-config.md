@@ -92,8 +92,25 @@ cqlan site list
 cqlan site set-lan <name> <cidr[,cidr...]>        # 客户端上报/手工固定 LAN 网段
 cqlan site invite <name> [--kind windows|site] [--embed] [--qr]
 cqlan migrate-legacy [--rawgre /etc/rawgre-server.conf] [--singbox /etc/sing-box/config.json]
-cqlan portal [--listen 127.0.0.1:8088]            # 可选：门户服务（或由 cqlan serve 内置）
+cqlan portal set-password [--user admin] [--password pw]   # 公网访问门户口令（Basic auth）；省略 --password 自动生成
+cqlan portal clear-password                                # 清除口令（恢复仅内网/VPN 可访问）
+cqlan portal set-links --link "群晖 NAS=https://192.168.9.100:5001" [--link ...]   # 门户快捷入口
+cqlan portal show                                          # 显示门户 URL、口令状态与快捷入口
 ```
 
-- `cqlan serve` 为常驻进程，提供 `/sub/*`、`/portal`、`/api/*`（仅监听内网地址，公网仅暴露 VLESS 443/rawgre 47）。
+### portal 配置字段
+
+```yaml
+portal:
+  listen: 0.0.0.0:8088
+  downloads_dir: /var/lib/cqlan/downloads    # 挂载到 /downloads/（Karing APK、客户端 zip 等）
+  username: admin                            # 公网访问 Basic auth 用户名
+  password_sha256: <hex>                     # 口令 sha256；为空则仅内网/VPN 可访问门户
+  quick_links:                               # 门户「快捷入口」卡片
+    - {name: "群晖 NAS", url: "https://192.168.9.100:5001"}
+```
+
+- `cqlan serve` 为常驻进程，提供 `/sub/*`、`/portal`、`/api/*`。默认监听 `0.0.0.0:8088`；如经路由器端口映射暴露到公网（如 `198712161.xyz:18088 -> 88.61:8088`），
+  `/portal*`、`/api/status` 对非内网来源强制要求 HTTP Basic 认证（`portal.username` + `portal.password_sha256`，用 `cqlan portal set-password` 设置）；
+  未设置口令时公网只能访问 `/sub/<token>`、`/api/routes/<site-token>`、`/healthz`、`/downloads/*`。
 - 修改配置可用 `cqlan apply`：热更新订阅与路由；需要重启 sing-box/rawgre 时会自行平滑重启。

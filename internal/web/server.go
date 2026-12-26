@@ -4,7 +4,10 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"crypto/subtle"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -104,7 +107,53 @@ func (s *Server) Handler() http.Handler {
 			mux.Handle("/downloads/", http.StripPrefix("/downloads/", http.FileServer(http.Dir(c.Portal.DownloadsDir))))
 		}
 	}
-	return logRequests(mux)
+	return logRequests(s.guard(mux))
+}
+
+// isPublicPath lists endpoints that are protected by their own tokens and may
+// be reached from the internet through the port mapping (18088 -> 8088).
+func isPublicPath(p string) bool {
+	return p == "/healthz" || strings.HasPrefix(p, "/sub/") || strings.HasPrefix(p, "/api/routes/") || strings.HasPrefix(p, "/downloads/")
+}
+
+// isPrivateClient reports whether the request comes from loopback, LAN or VPN space.
+func isPrivateClient(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
+}
+
+// guard restrict portal/management endpoints to LAN/VPN clients unless a
+// portal password is configured and presented via HTTP Basic auth.
+func (s *Server) guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isPublicPath(r.URL.Path) || isPrivateClient(r.RemoteAddr) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		c := s.current()
+		if c.Portal.PasswordSHA256 == "" {
+			http.Error(w, "portal is available from LAN/VPN only", http.StatusForbidden)
+			return
+		}
+		user, pass, ok := r.BasicAuth()
+		want := sha256.Sum256([]byte(pass))
+		got := c.Portal.PasswordSHA256
+		userOK := subtle.ConstantTimeCompare([]byte(user), []byte(c.Portal.Username)) == 1
+		passOK := subtle.ConstantTimeCompare([]byte(hex.EncodeToString(want[:])), []byte(got)) == 1
+		if !ok || !userOK || !passOK {
+			w.Header().Set("WWW-Authenticate", `Basic realm="CQ-LAN Portal", charset="UTF-8"`)
+			http.Error(w, "authentication required", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func logRequests(next http.Handler) http.Handler {
@@ -194,12 +243,18 @@ type portalSite struct {
 	DownloadURL string
 	RoutesToken string
 	RoutesURL   string
+	SyncCmd     string
 	KeyMissing  bool
 }
 
 type portalDownload struct {
 	Name string
 	Size string
+	URL  string
+}
+
+type portalQuickLink struct {
+	Name string
 	URL  string
 }
 
@@ -218,6 +273,8 @@ type portalData struct {
 	Version        string
 	GeneratedAt    string
 	SubPathExample string
+	PublicAccess   bool
+	QuickLinks     []portalQuickLink
 }
 
 // Version is stamped by the CLI (overridable at build time).
@@ -238,6 +295,10 @@ func (s *Server) buildPortalData(cfg *config.Config) portalData {
 		Rev:          s.st.Rev(),
 		Version:      Version,
 		GeneratedAt:  time.Now().Format("2006-01-02 15:04"),
+		PublicAccess: cfg.Portal.PasswordSHA256 != "",
+	}
+	for _, l := range cfg.Portal.QuickLinks {
+		d.QuickLinks = append(d.QuickLinks, portalQuickLink{Name: l.Name, URL: l.URL})
 	}
 	for _, u := range cfg.Users {
 		pu := portalUser{
@@ -301,6 +362,7 @@ func (s *Server) buildPortalData(cfg *config.Config) portalData {
 		}
 		if ps.RoutesToken != "" {
 			ps.RoutesURL = base + "/api/routes/" + ps.RoutesToken
+			ps.SyncCmd = fmt.Sprintf("cqlan-route-sync.sh --server %s --token %s --iface rawgre0 --src %s", base, ps.RoutesToken, site.TunnelIP)
 		}
 		d.Sites = append(d.Sites, ps)
 	}

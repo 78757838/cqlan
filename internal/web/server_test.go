@@ -17,6 +17,7 @@ import (
 
 type testEnv struct {
 	srv  *httptest.Server
+	web  *Server
 	cfg  *config.Config
 	st   *state.Store
 	dir  string
@@ -84,7 +85,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	srv := New(cfg, "", st)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	return &testEnv{srv: ts, cfg: cfg, st: st, dir: dir, keys: map[string]string{"home": homeKey, "win-zhang": winKey}}
+	return &testEnv{srv: ts, web: srv, cfg: cfg, st: st, dir: dir, keys: map[string]string{"home": homeKey, "win-zhang": winKey}}
 }
 
 func get(t *testing.T, url string, hdr map[string]string) (*http.Response, []byte) {
@@ -216,7 +217,7 @@ func TestPortal(t *testing.T) {
 		t.Fatalf("portal status = %d", resp.StatusCode)
 	}
 	html := string(b)
-	for _, want := range []string{"CQ-LAN 校园", "alice", "home", "win-zhang", "karing://install-config", "/sub/tok-alice-0123456789abcdef", "已过期", "已停用"} {
+	for _, want := range []string{"CQ-LAN 校园", "alice", "home", "win-zhang", "karing://install-config", "/sub/tok-alice-0123456789abcdef", "已过期", "已停用", "门户地址", "cqlan-route-sync.sh --server http://portal.example.com:8088"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("portal missing %q", want)
 		}
@@ -298,5 +299,67 @@ func TestRootRedirect(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != 302 || resp.Header.Get("Location") != "/portal" {
 		t.Fatalf("root redirect = %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+func reqWithAddr(t *testing.T, h http.Handler, method, url, remote string, hdr map[string]string, basicUser, basicPass string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, url, nil)
+	req.RemoteAddr = remote
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	if basicUser != "" || basicPass != "" {
+		req.SetBasicAuth(basicUser, basicPass)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestPublicAccessGuard(t *testing.T) {
+	e := newTestEnv(t)
+	h := e.web.Handler()
+	pub := "8.8.8.8:40000"
+	priv := "192.168.88.50:40000"
+
+	// Without a portal password: LAN is open, public portal is forbidden, token endpoints stay public.
+	if rec := reqWithAddr(t, h, "GET", "/portal", priv, nil, "", ""); rec.Code != 200 {
+		t.Fatalf("private portal = %d", rec.Code)
+	}
+	if rec := reqWithAddr(t, h, "GET", "/portal", pub, nil, "", ""); rec.Code != 403 {
+		t.Fatalf("public portal without password = %d, want 403", rec.Code)
+	}
+	if rec := reqWithAddr(t, h, "GET", "/sub/tok-alice-0123456789abcdef", pub, nil, "", ""); rec.Code != 200 {
+		t.Fatalf("public sub = %d, want 200", rec.Code)
+	}
+	tok := e.st.SiteToken("home")
+	if rec := reqWithAddr(t, h, "GET", "/api/routes/"+tok, pub, nil, "", ""); rec.Code != 200 {
+		t.Fatalf("public routes = %d, want 200", rec.Code)
+	}
+	if rec := reqWithAddr(t, h, "GET", "/api/status", pub, nil, "", ""); rec.Code != 403 {
+		t.Fatalf("public status without password = %d, want 403", rec.Code)
+	}
+	if rec := reqWithAddr(t, h, "GET", "/healthz", pub, nil, "", ""); rec.Code != 200 {
+		t.Fatalf("public healthz = %d", rec.Code)
+	}
+
+	// With a password: public requests need valid Basic auth, LAN stays open.
+	e.cfg.Portal.Username = "admin"
+	e.cfg.Portal.PasswordSHA256 = config.HashPassword("s3cret-pass")
+	if rec := reqWithAddr(t, h, "GET", "/portal", pub, nil, "", ""); rec.Code != 401 || rec.Header().Get("WWW-Authenticate") == "" {
+		t.Fatalf("public portal without auth = %d", rec.Code)
+	}
+	if rec := reqWithAddr(t, h, "GET", "/portal", pub, nil, "admin", "wrong-pass"); rec.Code != 401 {
+		t.Fatalf("wrong password = %d", rec.Code)
+	}
+	if rec := reqWithAddr(t, h, "GET", "/portal", pub, nil, "admin", "s3cret-pass"); rec.Code != 200 {
+		t.Fatalf("correct password = %d", rec.Code)
+	}
+	if rec := reqWithAddr(t, h, "GET", "/api/status", pub, nil, "admin", "s3cret-pass"); rec.Code != 200 {
+		t.Fatalf("public status with auth = %d", rec.Code)
+	}
+	if rec := reqWithAddr(t, h, "GET", "/portal", priv, nil, "", ""); rec.Code != 200 {
+		t.Fatalf("private portal with password set = %d", rec.Code)
 	}
 }

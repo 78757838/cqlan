@@ -35,6 +35,19 @@
     border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-bottom:26px}
   .hero b{font-size:15.5px}
   .hero p{margin:4px 0 0;color:var(--muted);font-size:13.5px}
+  .hero .addr{display:inline-flex;align-items:center;gap:8px;margin-top:10px;background:#fff;border:1px solid var(--line);
+    border-radius:10px;padding:5px 8px 5px 12px;font-size:12.5px;color:#3c4658}
+  .hero .addr code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+  .hero .addr button{border:1px solid var(--line);background:#f8f9fc;border-radius:7px;padding:3px 8px;font-size:12px;cursor:pointer;color:var(--text)}
+  .hero .addr button:hover{border-color:#cfd6e4}
+
+  .quick{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:12px}
+  .quick a{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fff;border:1px solid var(--line);
+    border-radius:12px;padding:11px 13px;font-size:13.5px;font-weight:600;color:var(--text);transition:.15s}
+  .quick a:hover{border-color:#bfd0f5;transform:translateY(-1px);box-shadow:var(--shadow)}
+  .quick a span{color:var(--brand);font-weight:700}
+  .syncbox{margin-top:6px;display:flex;gap:8px;align-items:center;background:#f8f9fc;border:1px solid var(--line);border-radius:10px;padding:6px 8px 6px 10px}
+  .syncbox code{flex:1;font-size:11.5px;color:#3c4658;word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 
   h2.sec{font-size:16px;margin:30px 0 12px;display:flex;align-items:center;gap:10px}
   h2.sec .bar{width:4px;height:17px;border-radius:3px;background:linear-gradient(180deg,var(--brand),var(--brand2))}
@@ -119,7 +132,8 @@
       </div>
     </div>
     <div class="top-meta">
-      <span class="pill"><i></i>服务在线</span><br>
+      <span class="pill"><i></i>服务在线</span>
+      {{if .PublicAccess}}<span class="pill" style="background:#e8efff;color:#1a55c9"><i style="background:#1a6dff"></i>外网可登录</span>{{end}}<br>
       路由版本 r{{.Rev}} · v{{.Version}}
     </div>
   </header>
@@ -127,7 +141,20 @@
   <div class="hero">
     <b>手机 / 电脑安装 Karing，扫码一次完成接入</b>
     <p>接入后可直接访问家庭、学校机房与各站点内网；只有内网流量走隧道，普通上网仍走本地网络，速度不受影响。</p>
+    <div class="addr">
+      <span>门户地址</span><code id="portal-url">{{.PortalURL}}</code>
+      <button type="button" onclick="copyText(document.getElementById('portal-url').textContent, this)">复制</button>
+    </div>
   </div>
+
+  {{if .QuickLinks}}
+  <h2 class="sec"><span class="bar"></span>快捷入口 <small>接入后可直接打开（仅内网 / 隧道内可达）</small></h2>
+  <div class="quick">
+    {{range .QuickLinks}}
+    <a href="{{.URL}}" target="_blank" rel="noreferrer"><b>{{.Name}}</b><span>→</span></a>
+    {{end}}
+  </div>
+  {{end}}
 
   <h2 class="sec"><span class="bar"></span>我的设备 <small>手机 · 平板 · 电脑（通过 Karing 接入）</small></h2>
   {{if .Users}}
@@ -212,6 +239,14 @@
           <span>路由同步地址</span>
           <span><code style="font-size:11.5px;word-break:break-all">{{.RoutesURL}}</code></span>
           {{end}}
+        </div>
+        {{if .SyncCmd}}
+        <div class="syncbox">
+          <code id="sync-{{.Name}}">{{.SyncCmd}}</code>
+          <button class="btn small ghost" type="button" onclick="copyText(document.getElementById('sync-{{.Name}}').textContent, this)">复制同步命令</button>
+        </div>
+        {{end}}
+        <div>
         </div>
       </details>
       {{end}}

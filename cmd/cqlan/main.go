@@ -60,6 +60,8 @@ func main() {
 		err = cmdApply(args)
 	case "status":
 		err = cmdStatus(args)
+	case "portal":
+		err = cmdPortal(args)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", cmd)
 		usage()
@@ -78,6 +80,10 @@ Usage:
   cqlan server init [--dir /etc/cqlan] [--domain host] [--portal-url url]
   cqlan serve [--config path] [--listen addr]
   cqlan status [--json]
+  cqlan portal set-password [--user admin] [--password pw]   # allow public portal access (Basic auth)
+  cqlan portal clear-password
+  cqlan portal set-links --link "群晖 NAS=https://192.168.9.100:5001" [--link ...]
+  cqlan portal show
   cqlan user add <name> [--expires YYYY-MM-DD|RFC3339] [--quota bytes] [--routes cidr,...] [--remark text]
   cqlan user sub <name> [--png out.png] [--qr]
   cqlan user disable|enable|rotate <name>
@@ -1029,4 +1035,94 @@ func sortSiteNames(c *config.Config) []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// ---------- portal ----------
+
+func cmdPortal(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: cqlan portal set-password|clear-password|show")
+	}
+	subcmd := args[0]
+	fs := flag.NewFlagSet("portal "+subcmd, flag.ContinueOnError)
+	cfgPath := fs.String("config", defaultConfigPath(), "config path")
+	user := fs.String("user", "admin", "portal login username")
+	pw := fs.String("password", "", "password (generated when omitted)")
+	var links multiFlag
+	if subcmd == "set-links" {
+		fs.Var(&links, "link", "name=url (repeatable) replacing the portal quick links")
+	}
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	c, err := loadConfig(*cfgPath)
+	if err != nil {
+		return err
+	}
+	switch subcmd {
+	case "set-password":
+		password := *pw
+		generated := false
+		if password == "" {
+			password = config.GenerateToken()[:16]
+			generated = true
+		}
+		if len(password) < 8 {
+			return errors.New("password must be at least 8 characters")
+		}
+		c.Portal.Username = *user
+		c.Portal.PasswordSHA256 = config.HashPassword(password)
+		if err := config.Save(*cfgPath, c); err != nil {
+			return err
+		}
+		fmt.Printf("portal login enabled for user %q\n", c.Portal.Username)
+		if generated {
+			fmt.Printf("generated password: %s\n", password)
+		}
+		fmt.Println("note: unchanged for LAN/VPN clients; public clients now get a Basic-auth prompt")
+		fmt.Println("restart cqlan to apply: systemctl restart cqlan")
+	case "clear-password":
+		c.Portal.PasswordSHA256 = ""
+		if err := config.Save(*cfgPath, c); err != nil {
+			return err
+		}
+		fmt.Println("portal password cleared: portal/API are available from LAN/VPN only")
+	case "set-links":
+		var out []config.PortalLink
+		for _, raw := range links {
+			i := strings.Index(raw, "=")
+			if i <= 0 || i == len(raw)-1 {
+				return fmt.Errorf("bad --link %q (want name=url)", raw)
+			}
+			name, url := strings.TrimSpace(raw[:i]), strings.TrimSpace(raw[i+1:])
+			if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+				return fmt.Errorf("bad --link url %q", url)
+			}
+			out = append(out, config.PortalLink{Name: name, URL: url})
+		}
+		c.Portal.QuickLinks = out
+		if err := config.Save(*cfgPath, c); err != nil {
+			return err
+		}
+		fmt.Printf("saved %d quick links\n", len(out))
+		fmt.Println("note: restart cqlan to apply: systemctl restart cqlan")
+	case "show":
+		fmt.Printf("portal_url      : %s\npublic host     : %s\nlisten          : %s\nportal username : %s\npassword set    : %v\n",
+			baseURL(c), c.PublicHost, c.Portal.Listen, c.Portal.Username, c.Portal.PasswordSHA256 != "")
+		for _, l := range c.Portal.QuickLinks {
+			fmt.Printf("quick link      : %s -> %s\n", l.Name, l.URL)
+		}
+	default:
+		return fmt.Errorf("unknown portal subcommand %q", subcmd)
+	}
+	return nil
+}
+
+type multiFlag []string
+
+func (m *multiFlag) String() string { return strings.Join(*m, ",") }
+
+func (m *multiFlag) Set(v string) error {
+	*m = append(*m, v)
+	return nil
 }

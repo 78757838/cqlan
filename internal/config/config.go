@@ -4,6 +4,7 @@ package config
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -77,8 +78,17 @@ type BrandingConfig struct {
 }
 
 type PortalConfig struct {
-	Listen       string `yaml:"listen"`        // default 0.0.0.0:8088
-	DownloadsDir string `yaml:"downloads_dir"` // optional static downloads directory
+	Listen         string       `yaml:"listen"`                    // default 0.0.0.0:8088
+	DownloadsDir   string       `yaml:"downloads_dir"`             // optional static downloads directory
+	Username       string       `yaml:"username,omitempty"`        // basic-auth user for public access (default admin)
+	PasswordSHA256 string       `yaml:"password_sha256,omitempty"` // hex sha256 of portal password; empty = LAN/VPN only
+	QuickLinks     []PortalLink `yaml:"quick_links,omitempty"`     // shortcuts shown on the portal
+}
+
+// PortalLink is a shortcut entry rendered on the portal.
+type PortalLink struct {
+	Name string `yaml:"name"`
+	URL  string `yaml:"url"`
 }
 
 type User struct {
@@ -185,6 +195,12 @@ func (c *Config) ApplyDefaults() {
 	}
 	if c.Portal.Listen == "" {
 		c.Portal.Listen = "0.0.0.0:8088"
+	}
+	if c.Portal.Username == "" {
+		c.Portal.Username = "admin"
+	}
+	if c.Portal.DownloadsDir == "" {
+		c.Portal.DownloadsDir = "/var/lib/cqlan/downloads"
 	}
 	for i := range c.Sites {
 		if c.Sites[i].Kind == "" {
@@ -605,4 +621,10 @@ func ValidateTunnelIP(c *Config, ip string) (string, error) {
 		}
 	}
 	return parsed.String(), nil
+}
+
+// HashPassword returns the hex sha256 digest used for portal basic auth.
+func HashPassword(pw string) string {
+	sum := sha256.Sum256([]byte(pw))
+	return hex.EncodeToString(sum[:])
 }
