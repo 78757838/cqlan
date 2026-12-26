@@ -1,0 +1,6 @@
+#!/bin/bash
+# Pre-install/pre-config checks (format rules are enforced in callbacks too)
+if [ ! -e /dev/net/tun ]; then
+    modprobe tun 2>/dev/null || true
+fi
+exit 0

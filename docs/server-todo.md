@@ -20,6 +20,9 @@
 
 ## P2 部署与生态
 
+- [x] **NAS 服务端套件（群晖 SPK / 飞牛 fpk）**：`cqlan-server-<ver>.spk` + `CQ-LAN-fnos-cqlanserver-<ver>.fpk`（内嵌双架构 cqlan/rawgre/sing-box；统一服务控制器 `service.control`、`rawgre.down_script`；DSM 7.2.2 x86_64、fnOS aarch64 实机安装/激活/隧道/订阅/启停/卸载通过，见 docs/synology-server.md、docs/fnos-server.md）
+- [ ] **NAS 服务端后续**：DSM 启用防火墙时自动写入 synofirewall 放行规则（当前由用户面板放行）；验证 DSM 重启后 `S99cqlan-server` 自启；x86_64 飞牛实机验证；套件/应用签名（避免未签名提示与一次 SSH 初始化）；NAS 上 HTTPS。
+- [x] **可插拔服务控制**：`server.yaml` 的 `service.control` 让 `cqlan apply`/后台变更在非 systemd 环境调用自定义控制器重启 sing-box/rawgre；修复 `cqlan apply` 忽略 `vless.config_path` 的问题。
 - [ ] **Docker 实跑 + 预构建镜像**：Dockerfile/compose 已有但未在真实 Docker 宿主验证；Release 流程增加推送 ghcr（或国内镜像）。
 - [ ] **OpenWrt 打包**：除 `install-openwrt.sh` 外提供 ipk/apk 包与 LuCI 状态页；VLESS 需约 110MB 空间（sing-box 93MB），小闪存设备只能 `--skip-vless`。
 - [ ] **sing-box 版本管理**：固定 1.14.9，下载默认 GitHub（国内需 `SINGBOX_URL`/代理）；增加版本检查/升级命令；评估精简构建。

@@ -95,6 +95,34 @@ func TestRenderUpScript(t *testing.T) {
 	}
 }
 
+func TestRenderDownScript(t *testing.T) {
+	c := applyConfig(t)
+	c.Rawgre.DownScript = "/tmp/down.sh"
+	out := string(RenderDownScript(c))
+	for _, want := range []string{
+		"iptables -t nat -C POSTROUTING -s 100.100.100.0/24 -o $WAN -j MASQUERADE",
+		"iptables -C FORWARD -s 192.168.200.0/24 -j ACCEPT",
+		"ip route del 192.168.9.100/32 dev $IFACE",
+		"ip link del $IFACE",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("down script missing %q://n%s", want, out)
+		}
+	}
+	g, err := Generate(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.DownScript) == 0 {
+		t.Fatal("Generate should render DownScript when rawgre.down_script is set")
+	}
+	c.Rawgre.DownScript = ""
+	g, _ = Generate(c)
+	if len(g.DownScript) != 0 {
+		t.Fatal("Generate should skip DownScript when unset")
+	}
+}
+
 func TestRenderSingBox(t *testing.T) {
 	c := applyConfig(t)
 	b, err := RenderSingBox(c)

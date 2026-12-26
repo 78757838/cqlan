@@ -1,0 +1,140 @@
+[
+  {
+    "stepTitle": "公网访问与管理员口令",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "<b>公网访问地址</b>：客户端连接本服务端用的域名或公网 IPv4（例如 vpn.example.com 或 198.51.100.10），只填主机名/IP，不要带 http:// 或路径。</br><b>门户/管理后台</b>：装好后浏览器访问 <b>http://&lt;公网访问地址&gt;:&lt;门户端口&gt;/portal</b>（下载指引）与 <b>/admin</b>（管理后台，账号 admin + 下面设置的口令）。</br>TCP 门户端口、TCP VLESS 端口、GRE 协议 47 需要在路由器/安全组/防火墙放行。</br>本应用会以 root 运行并管理 TUN、路由与防火墙规则。"
+      },
+      {
+        "type": "text",
+        "field": "wizard_domain",
+        "label": "公网访问地址（域名或公网 IPv4）",
+        "initValue": "",
+        "rules": [
+          {
+            "required": true,
+            "message": "此项必填"
+          },
+          {
+            "pattern": "^[A-Za-z0-9._:-]+$",
+            "message": "只填域名或 IPv4（不能带 http://、空格或路径）"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "wizard_portal_url",
+        "label": "门户地址（可选，留空=http://<公网访问地址>:<门户端口>）",
+        "initValue": "",
+        "rules": [
+          {
+            "pattern": "^$|^https?://.+",
+            "message": "需以 http:// 或 https:// 开头，或留空"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "wizard_portal_port",
+        "label": "门户/管理后台端口（默认 8088）",
+        "initValue": "8088",
+        "rules": [
+          {
+            "required": true,
+            "message": "此项必填"
+          },
+          {
+            "pattern": "^[0-9]{1,5}$",
+            "message": "填 1-65535 的端口号"
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "field": "wizard_portal_password",
+        "label": "管理后台/门户口令（至少 8 位）",
+        "initValue": "",
+        "rules": [
+          {
+            "required": true,
+            "message": "此项必填"
+          },
+          {
+            "pattern": "^.{8,}$",
+            "message": "至少 8 位"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "stepTitle": "接入通道与端口（通常保持默认）",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "<b>个人客户端（Karing）</b>走 VLESS+REALITY（TCP）。<b>网关客户端</b>（OpenWrt/群晖/飞牛/Windows 网关）走 rawgre 隧道（GRE 协议 47）。</br>飞牛自带 nginx 占用 443，VLESS 端口建议保持 <b>auto</b>：443 可用则用 443，否则自动用 18443。</br>若路由器/云安全组/运营商禁止 GRE 协议 47，可关闭网关隧道，仅提供个人客户端接入。</br><b>本机局域网网段</b>可留空；填写后（如 192.168.1.0/24）会加入个人客户端可访问网段。保存设置后服务端会自动重启（瞬断数秒）。"
+      },
+      {
+        "type": "select",
+        "field": "wizard_enable_vless",
+        "label": "启用个人客户端（Karing / VLESS+REALITY）",
+        "initValue": "yes",
+        "options": [
+          {
+            "label": "启用（默认）：手机/电脑 Karing 可导入订阅接入",
+            "value": "yes"
+          },
+          {
+            "label": "关闭：只跑网关隧道（不需要 sing-box/443）",
+            "value": "no"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "wizard_vless_port",
+        "label": "VLESS 对外端口（auto / 1-65535）",
+        "initValue": "auto",
+        "rules": [
+          {
+            "required": true,
+            "message": "此项必填"
+          },
+          {
+            "pattern": "^auto$|^[0-9]{1,5}$",
+            "message": "填 auto 或 1-65535 的端口号"
+          }
+        ]
+      },
+      {
+        "type": "select",
+        "field": "wizard_enable_rawgre",
+        "label": "启用网关客户端隧道（rawgre / GRE 协议 47）",
+        "initValue": "yes",
+        "options": [
+          {
+            "label": "启用（默认）：路由器/NAS/飞牛/Windows 网关可接入",
+            "value": "yes"
+          },
+          {
+            "label": "关闭：只提供个人客户端（Karing）接入",
+            "value": "no"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "wizard_local_cidr",
+        "label": "本机所在局域网网段（可选，如 192.168.1.0/24）",
+        "initValue": "",
+        "rules": [
+          {
+            "pattern": "^$|^([0-9]{1,3}\\.){3}[0-9]{1,3}/(3[0-2]|[12][0-9]|[1-9])$",
+            "message": "格式示例：192.168.1.0/24，或留空"
+          }
+        ]
+      }
+    ]
+  }
+]

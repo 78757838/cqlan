@@ -1,0 +1,15 @@
+appname=cqlanserver
+version=0.10.0
+display_name=CQ-LAN 服务端
+desc=在飞牛 NAS 上运行 CQ-LAN 服务端：门户与管理后台、Karing 订阅、VLESS+REALITY 入口、网关客户端隧道（GRE/47 + AES-256-GCM + 设备绑定）。</br></br>安装向导填写「公网访问地址」与「管理员口令」：装好后浏览器打开 http://<飞牛IP或域名>:<门户端口>/portal 为下载指引页，/admin 为管理后台（账号 admin + 向导口令）。默认 VLESS 端口自动选择（443 被飞牛自身服务占用时改用 18443）。</br>需要在路由器/云安全组/防火墙放行：门户 TCP 8088（或所设端口）、VLESS TCP 端口、GRE 协议 47（网关客户端用；被拦时请在向导关闭网关隧道）。</br>本应用以 root 运行并管理 TUN、路由与防火墙规则，请仅从可信来源安装。
+platform=all
+source=thirdparty
+maintainer=周修雲
+maintainer_url=https://cqiot.cc
+distributor=重庆景辰锐联信息技术服务有限公司
+distributor_url=https://cqiot.cc
+os_min_version=1.1.3100
+ctl_stop=true
+checkport=false
+disable_authorization_path=true
+install_type=root

@@ -38,20 +38,22 @@ type Config struct {
 	DNS        DNSConfig      `yaml:"dns"`
 	Branding   BrandingConfig `yaml:"branding"`
 	Portal     PortalConfig   `yaml:"portal"`
+	Service    ServiceConfig  `yaml:"service,omitempty"`
 	Users      []User         `yaml:"users"`
 	Sites      []Site         `yaml:"sites"`
 }
 
 type RawgreConfig struct {
-	Enabled   bool     `yaml:"enabled"`
-	Iface     string   `yaml:"iface"`                // default rawgre0
-	SrcIf     string   `yaml:"srcif"`                // default eth0
-	PeersConf string   `yaml:"peers_conf"`           // default /etc/rawgre-server.conf
-	UpScript  string   `yaml:"up_script"`            // default /usr/local/bin/rawgre-up.sh
-	Keepalive string   `yaml:"keepalive"`            // default 10s
-	MTU       int      `yaml:"mtu"`                  // default 1400
-	ExtraNAT  []string `yaml:"extra_nat,omitempty"`  // extra source CIDRs to MASQUERADE toward the WAN (legacy compat)
-	AutoApply *bool    `yaml:"auto_apply,omitempty"` // restart rawgre automatically after site changes (default true)
+	Enabled    bool     `yaml:"enabled"`
+	Iface      string   `yaml:"iface"`                 // default rawgre0
+	SrcIf      string   `yaml:"srcif"`                 // default eth0
+	PeersConf  string   `yaml:"peers_conf"`            // default /etc/rawgre-server.conf
+	UpScript   string   `yaml:"up_script"`             // default /usr/local/bin/rawgre-up.sh
+	DownScript string   `yaml:"down_script,omitempty"` // optional cleanup script (NAS packages)
+	Keepalive  string   `yaml:"keepalive"`             // default 10s
+	MTU        int      `yaml:"mtu"`                   // default 1400
+	ExtraNAT   []string `yaml:"extra_nat,omitempty"`   // extra source CIDRs to MASQUERADE toward the WAN (legacy compat)
+	AutoApply  *bool    `yaml:"auto_apply,omitempty"`  // restart rawgre automatically after site changes (default true)
 }
 
 // AutoApplyEnabled reports whether rawgre should be re-rendered/restarted automatically (default true).
@@ -100,6 +102,13 @@ type PortalConfig struct {
 type PortalLink struct {
 	Name string `yaml:"name"`
 	URL  string `yaml:"url"`
+}
+
+// ServiceConfig lets NAS / appliance packages plug a custom service controller
+// (e.g. /usr/local/etc/cqlan-server/control). When Control is set, restarts
+// invoke `<control> restart <unit>` instead of systemctl / /etc/init.d.
+type ServiceConfig struct {
+	Control string `yaml:"control,omitempty"`
 }
 
 type User struct {

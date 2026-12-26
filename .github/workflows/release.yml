@@ -49,7 +49,27 @@ jobs:
           sh packaging/synology/build-spk.sh --version "${VER}" \
             --amd64-dir stage/amd64 --arm64-dir stage/arm64 \
             --out "dist/cqlan-gateway-${VER}.spk"
-          (cd dist && sha256sum *.tar.gz CQ-LAN.exe *.spk > SHA256SUMS)
+          # NAS server packages (Synology SPK + fnOS fpk): need sing-box for both arches
+          SB_VER=1.14.9
+          mkdir -p server-bin server-stage/amd64 server-stage/arm64
+          for a in amd64 arm64; do
+            cp "stage/$a/cqlan" "server-bin/cqlan-$a"
+            cp "stage/$a/rawgre" "server-bin/rawgre-$a"
+            curl -fsSL --retry 3 -o "/tmp/sing-box-$a.tar.gz" \
+              "https://github.com/SagerNet/sing-box/releases/download/v${SB_VER}/sing-box-${SB_VER}-linux-${a}.tar.gz"
+            mkdir -p "/tmp/sb-$a"
+            tar -xzf "/tmp/sing-box-$a.tar.gz" -C "/tmp/sb-$a"
+            cp "/tmp/sb-$a/sing-box-${SB_VER}-linux-${a}/sing-box" "server-bin/sing-box-$a"
+            cp "server-bin/cqlan-$a" "server-stage/$a/cqlan"
+            cp "server-bin/rawgre-$a" "server-stage/$a/rawgre"
+            cp "server-bin/sing-box-$a" "server-stage/$a/sing-box"
+          done
+          sh packaging/synology/build-server-spk.sh --version "${VER}" \
+            --amd64-dir server-stage/amd64 --arm64-dir server-stage/arm64 \
+            --out "dist/cqlan-server-${VER}.spk"
+          sh packaging/fnos/build-server-fpk.sh --bin-dir server-bin --version "${VER}" \
+            --out "dist/CQ-LAN-fnos-cqlanserver-${VER}.fpk"
+          (cd dist && sha256sum *.tar.gz CQ-LAN.exe *.spk *.fpk > SHA256SUMS)
           ls -la dist
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

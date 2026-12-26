@@ -1,0 +1,141 @@
+#!/bin/bash
+# CQ-LAN server (fnOS app)
+# Called by fnOS app center: cmd/main start|stop|status|cleanup
+set -u
+
+APPNAME="${TRIM_APPNAME:-cqlanserver}"
+APPBASE="/var/apps/$APPNAME"
+APP_DIR="${TRIM_APPDEST:-$APPBASE/target}"
+ETC="${TRIM_PKGETC:-$APPBASE/etc}"
+VAR="${TRIM_PKGVAR:-$APPBASE/var}"
+LOG_DIR="$VAR/logs"
+SETUP_LOG="$LOG_DIR/setup.log"
+CTL="$VAR/control"
+export TRIM_APPNAME="$APPNAME" TRIM_APPDEST="$APP_DIR" TRIM_PKGETC="$ETC" TRIM_PKGVAR="$VAR"
+
+CMD_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -f "$CMD_DIR/lib_config.sh" ]; then
+    # shellcheck disable=SC1091
+    . "$CMD_DIR/lib_config.sh"
+else
+    echo "missing lib_config.sh" >&2
+    exit 1
+fi
+
+mkdir -p "$LOG_DIR" "$VAR/run" "$ETC" 2>/dev/null || true
+chmod 700 "$VAR" "$ETC" 2>/dev/null || true
+touch "$SETUP_LOG" 2>/dev/null || true
+
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$SETUP_LOG" 2>/dev/null || true; }
+fail() {
+    log "ERROR: $*"
+    echo "$*" > "$VAR/last-error.txt" 2>/dev/null || true
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then echo "$*" > "$TRIM_TEMP_LOGFILE" 2>/dev/null || true; fi
+}
+
+arch_name() {
+    case "$(uname -m)" in
+        aarch64|arm64) echo arm64 ;;
+        x86_64|amd64) echo amd64 ;;
+        *) return 1 ;;
+    esac
+}
+
+prepare_bins() {
+    local arch b src dst tmp
+    arch="$(arch_name)" || { fail "不支持的 CPU 架构: $(uname -m)"; return 1; }
+    mkdir -p /usr/local/bin || return 1
+    for b in cqlan rawgre sing-box; do
+        src="$APP_DIR/bin/$b-$arch"
+        dst="/usr/local/bin/$b"
+        if [ ! -f "$src" ]; then fail "安装包缺少文件: bin/$b-$arch"; return 1; fi
+        if [ ! -x "$dst" ] || ! cmp -s "$src" "$dst"; then
+            tmp="/usr/local/bin/.$b.tmp.$$"
+            cp -f "$src" "$tmp" && chmod 755 "$tmp" && mv -f "$tmp" "$dst" || { rm -f "$tmp"; fail "无法安装 $dst"; return 1; }
+        fi
+    done
+    return 0
+}
+
+ensure_control_file() {
+    # core setup renders $VAR/control on every start; nothing to do before setup
+    return 0
+}
+
+run_setup() {
+    local core="$APP_DIR/server/cqlan-server-setup-core.sh"
+    local tpl="$APP_DIR/server/cqlan-server-ctl.tpl.sh"
+    [ -f "$core" ] || { fail "安装包缺少文件: server/cqlan-server-setup-core.sh"; return 1; }
+    [ -f "$tpl" ] || { fail "安装包缺少文件: server/cqlan-server-ctl.tpl.sh"; return 1; }
+    [ -f "$ETC/config.conf" ] || { fail "缺少配置 $ETC/config.conf（请重新安装或应用设置里保存配置）"; return 1; }
+    CS_CONF_FILE="$ETC/config.conf"
+    cs_conf_reload
+    if ! cs_validate; then fail "${CS_ERR:-配置校验失败}"; return 1; fi
+
+    local args=(--etcdir "$ETC" --vardir "$VAR" --bindir /usr/local/bin --ctl-tpl "$tpl" --ctl-out "$CTL"
+        --domain "$CONF_DOMAIN" --portal-url "$CONF_PORTAL_URL" --portal-password "$CONF_PORTAL_PASSWORD"
+        --portal-port "$CONF_PORTAL_PORT" --vless-port "$CONF_VLESS_PORT" --local-cidr "$CONF_LOCAL_CIDR")
+    if [ "$CONF_ENABLE_VLESS" != "yes" ]; then args+=(--skip-vless); fi
+    if [ "$CONF_ENABLE_RAWGRE" != "yes" ]; then args+=(--skip-rawgre); fi
+    if [ -f "$ETC/server.yaml" ]; then args+=(--update); fi
+
+    log "=== setup: domain=$CONF_DOMAIN portal_port=$CONF_PORTAL_PORT vless_port=$CONF_VLESS_PORT vless=$CONF_ENABLE_VLESS rawgre=$CONF_ENABLE_RAWGRE"
+    if ! sh "$core" "${args[@]}" >> "$SETUP_LOG" 2>&1; then
+        fail "初始化/更新服务端配置失败：$(tail -n 4 "$SETUP_LOG" 2>/dev/null | tr '\n' ' ')"
+        return 1
+    fi
+    chmod 755 "$CTL" 2>/dev/null || true
+    ln -sf "$CTL" /usr/local/bin/cqlan-server-ctl 2>/dev/null || true
+    return 0
+}
+
+ctl_status() {
+    [ -x "$CTL" ] || return 3
+    "$CTL" status >/dev/null 2>&1
+}
+
+start_app() {
+    log "=== start ==="
+    if ctl_status; then
+        log "already running"
+        return 0
+    fi
+    rm -f "$VAR/last-error.txt"
+    if [ ! -c /dev/net/tun ]; then modprobe tun >>"$SETUP_LOG" 2>&1 || true; fi
+    prepare_bins || return 1
+    run_setup || return 1
+    if [ ! -c /dev/net/tun ]; then log "note: /dev/net/tun is not available; rawgre will not start"; fi
+    if ! "$CTL" start >>"$SETUP_LOG" 2>&1; then
+        fail "服务启动失败：$(tail -n 6 "$SETUP_LOG" 2>/dev/null | tr '\n' ' ')"
+        return 1
+    fi
+    local i=0
+    while [ $i -lt 20 ]; do
+        i=$((i+1))
+        if ctl_status; then
+            log "started ok"
+            return 0
+        fi
+        sleep 0.25
+    done
+    "$CTL" status >>"$SETUP_LOG" 2>&1 || true
+    fail "服务未就绪，请查看 $LOG_DIR 下的日志"
+    return 1
+}
+
+stop_app() {
+    log "=== stop ==="
+    if [ -x "$CTL" ]; then "$CTL" stop >>"$SETUP_LOG" 2>&1 || true; fi
+    return 0
+}
+
+case "${1:-}" in
+    start) start_app ;;
+    stop) stop_app ;;
+    status) ctl_status ;;
+    cleanup) stop_app ;;
+    *)
+        echo "Usage: $0 {start|stop|status|cleanup}" > "${TRIM_TEMP_LOGFILE:-/dev/null}" 2>/dev/null || true
+        exit 1
+        ;;
+esac

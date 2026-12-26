@@ -1,0 +1,11 @@
+#!/bin/bash
+# Post-uninstall best-effort cleanup (app files already removed by appcenter).
+APPNAME="${TRIM_APPNAME:-cqlanserver}"
+VAR="/usr/local/apps/@appdata/$APPNAME"
+if [ -x "$VAR/control" ]; then
+    "$VAR/control" stop >/dev/null 2>&1 || true
+    "$VAR/control" cleanup-firewall >/dev/null 2>&1 || true
+fi
+rm -f /usr/local/bin/cqlan /usr/local/bin/rawgre /usr/local/bin/sing-box /usr/local/bin/cqlan-server-ctl
+rm -f /etc/sysctl.d/99-cqlan.conf 2>/dev/null || true
+exit 0

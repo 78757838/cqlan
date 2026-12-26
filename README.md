@@ -10,7 +10,7 @@ CQ-LAN 通用异地组网：**服务端一键部署** + **Karing 终端订阅** 
   - Linux 通用：`scripts/install-gateway.sh`
   - Windows 10/11 x64：`CQ-LAN.exe` 单文件（`cmd/cqlanwin`，内嵌 wintun.dll，GRE/47 + WinNAT allow_lan + 本地状态页）
 
-> 状态（2026-12-26）：服务端（v0.9.0，含门户/管理后台/设备绑定/路由同步/一键部署）与各平台网关客户端均已落地并实测（OpenWrt 25.12 VM、DSM 7.2.2 实机、Debian 12 模拟 fnOS、Windows 10 真机）。待办见 `docs/server-todo.md`（HTTPS、旧站点升级绑定、备份/升级、流量统计等）。
+> 状态（2026-12-27）：服务端（v0.10.0，含门户/管理后台/设备绑定/路由同步/一键部署）与各平台客户端均已落地并实测；**服务端可直接以群晖 DSM 套件、飞牛 fnOS 应用的形式安装在 24 小时开机的 NAS 上**（群晖 DSM 7.2.2 x86_64、飞牛 fnOS aarch64 实机验证）。待办见 `docs/server-todo.md`（HTTPS、旧站点升级绑定、备份/升级、流量统计等）。
 
 ## 目录
 
@@ -34,8 +34,10 @@ docs/                 文档（部署方式、服务端配置、邀请格式、�
 packaging/systemd/    systemd 单元（cqlan.service、rawgre.service）
 packaging/docker/     Dockerfile + docker-compose.yml + entrypoint（host 网络 + TUN）
 packaging/openwrt/    OpenWrt 服务端一键安装 + 网关客户端安装脚本（procd + fw4 + nftables）
-packaging/synology/   群晖 DSM SPK 构建脚本 + cqgw-setup.sh
-packaging/fnos/       飞牛 fnOS fpk 源码与构建脚本
+packaging/synology/   群晖 DSM SPK 构建脚本（网关 cqlan-gateway + 服务端 cqlan-server）+ setup 脚本
+packaging/fnos/       飞牛 fnOS fpk 源码与构建脚本（网关客户端 + 纯 Python pack-fpk.py 打包器）
+packaging/nas-server/ 群晖/飞牛 服务端共用：服务控制器模板（control）+ 配置初始化 core 脚本
+packaging/fnos-server/ 飞牛 fnOS 服务端应用源码（cqlanserver）
 scripts/              install-server.sh 服务端一键安装；install-gateway.sh Linux 网关客户端；cqlan-route-sync.sh
 probes/               S0 阶段 Windows GRE/allow_lan 验证程序
 .github/workflows/    ci.yml（测试+交叉编译含 Windows）、release.yml（打 tag 自动发布多架构包 + CQ-LAN.exe + SPK）
@@ -79,6 +81,8 @@ cqlan site invite win-zhang --out win-zhang.cqlan
 | [docs/server-todo.md](docs/server-todo.md) | 服务端后续待办（HTTPS、设备绑定、流量统计、后台编辑等） |
 | [docs/client-plan.md](docs/client-plan.md) | 客户端方案与落地进度（cqgw 网关内核、各平台安装包、状态页） |
 | [docs/synology.md](docs/synology.md) | 群晖 DSM 网关客户端（SPK + SSH 初始化步骤，DSM 7.2.2 实机已验证） |
+| [docs/synology-server.md](docs/synology-server.md) | 群晖 DSM 服务端套件 `cqlan-server`（安装/初始化/升级/卸载，DSM 7.2.2 实机验证） |
+| [docs/fnos-server.md](docs/fnos-server.md) | 飞牛 fnOS 服务端应用 `cqlanserver`（fpk 安装向导/热更新/卸载，fnOS aarch64 实机验证） |
 | [docs/fnos.md](docs/fnos.md) | 飞牛 fnOS 网关客户端（2.0.0 fpk，cqgw 内核） |
 | [docs/openwrt-gateway.md](docs/openwrt-gateway.md) | OpenWrt 网关客户端脚本实测记录 |
 | [docs/server-config.md](docs/server-config.md) | `/etc/cqlan/server.yaml` 字段与 CLI |
@@ -97,7 +101,10 @@ GOOS=linux GOARCH=amd64 go build ./cmd/cqlan
 GOOS=linux GOARCH=amd64 go build ./cmd/rawgre
 GOOS=linux GOARCH=amd64 go build ./cmd/cqgw
 GOOS=windows GOARCH=amd64 go build -o CQ-LAN.exe ./cmd/cqlanwin
-# Release 发布：推送 v* tag 即触发 GitHub Actions 构建 6 架构 Linux 包、CQ-LAN.exe、SPK 并发布
+# 服务端 NAS 包（需先用 GOOS=linux 编译 cqlan/rawgre 双架构，并准备 sing-box-{amd64,arm64}）
+sh packaging/synology/build-server-spk.sh --version 0.10.0 --amd64-dir <amd64目录> --arm64-dir <arm64目录> --out cqlan-server-0.10.0.spk
+sh packaging/fnos/build-server-fpk.sh --bin-dir <含 cqlan/rawgre/sing-box-{amd64,arm64} 的目录> --version 0.10.0 --out CQ-LAN-fnos-cqlanserver-0.10.0.fpk
+# Release 发布：推送 v* tag 即触发 GitHub Actions 构建 6 架构 Linux 包、CQ-LAN.exe、网关 SPK、服务端 SPK 与 fnOS fpk 并发布
 ```
 
 ## 许可证

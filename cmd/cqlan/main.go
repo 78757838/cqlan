@@ -151,6 +151,13 @@ func baseURL(c *config.Config) string {
 	return "http://" + c.Portal.Listen
 }
 
+func restartHint(c *config.Config, unit string) string {
+	if c != nil && strings.TrimSpace(c.Service.Control) != "" {
+		return strings.TrimSpace(c.Service.Control) + " restart " + unit
+	}
+	return "systemctl restart " + unit
+}
+
 func splitCSV(s string) []string {
 	var out []string
 	for _, p := range strings.Split(s, ",") {
@@ -983,7 +990,7 @@ func cmdApply(args []string) error {
 	noRawgre := fs.Bool("no-rawgre", false, "skip rawgre peers conf")
 	noUp := fs.Bool("no-up", false, "skip rawgre-up.sh")
 	noSingbox := fs.Bool("no-singbox", false, "skip sing-box config")
-	singboxOut := fs.String("singbox-out", "/etc/sing-box/config.json", "sing-box config target")
+	singboxOut := fs.String("singbox-out", "", "sing-box config target (default: vless.config_path)")
 	reload := fs.Bool("reload", false, "restart rawgre and sing-box after writing (requires --write)")
 	printAll := fs.Bool("print", false, "print generated artifacts to stdout (contains secrets; use with care)")
 	if err := fs.Parse(args); err != nil {
@@ -992,6 +999,10 @@ func cmdApply(args []string) error {
 	c, err := loadConfig(*cfgPath)
 	if err != nil {
 		return err
+	}
+	sbTarget := *singboxOut
+	if sbTarget == "" {
+		sbTarget = c.VLESS.ConfigPath
 	}
 	outs, err := apply.Generate(c)
 	if err != nil {
@@ -1003,7 +1014,7 @@ func cmdApply(args []string) error {
 		fmt.Println("### rawgre-up.sh:", c.Rawgre.UpScript)
 		fmt.Print(string(outs.UpScript))
 		if len(outs.SingBox) > 0 {
-			fmt.Println("### sing-box:", *singboxOut)
+			fmt.Println("### sing-box:", sbTarget)
 			fmt.Print(string(outs.SingBox))
 		}
 		return nil
@@ -1019,8 +1030,11 @@ func cmdApply(args []string) error {
 		{"rawgre-conf", c.Rawgre.PeersConf, outs.RawgrePeers, 0o600, *noRawgre || !c.Rawgre.Enabled},
 		{"rawgre-up", c.Rawgre.UpScript, outs.UpScript, 0o755, *noUp || !c.Rawgre.Enabled},
 	}
+	if c.Rawgre.DownScript != "" {
+		targets = append(targets, target{"rawgre-down", c.Rawgre.DownScript, outs.DownScript, 0o755, !c.Rawgre.Enabled})
+	}
 	if len(outs.SingBox) > 0 {
-		targets = append(targets, target{"sing-box", *singboxOut, outs.SingBox, 0o600, *noSingbox})
+		targets = append(targets, target{"sing-box", sbTarget, outs.SingBox, 0o600, *noSingbox})
 	}
 	if *reload && !*write {
 		return errors.New("--reload requires --write")
@@ -1058,11 +1072,15 @@ func cmdApply(args []string) error {
 	}
 	if *reload {
 		fmt.Println("reload: restarting sing-box and rawgre ...")
-		if err := runSystemctl("restart", "sing-box"); err != nil {
-			return fmt.Errorf("restart sing-box: %w", err)
+		if c.VLESS.Enabled {
+			if err := apply.RestartServiceFor(c, "sing-box"); err != nil {
+				return fmt.Errorf("restart sing-box: %w", err)
+			}
 		}
-		if err := runSystemctl("restart", "rawgre"); err != nil {
-			return fmt.Errorf("restart rawgre: %w", err)
+		if c.Rawgre.Enabled {
+			if err := apply.RestartServiceFor(c, "rawgre"); err != nil {
+				return fmt.Errorf("restart rawgre: %w", err)
+			}
 		}
 		fmt.Println("reloaded")
 	}
@@ -1138,7 +1156,7 @@ func cmdPortal(args []string) error {
 			fmt.Printf("generated password: %s\n", password)
 		}
 		fmt.Println("note: unchanged for LAN/VPN clients; public clients now get a Basic-auth prompt")
-		fmt.Println("restart cqlan to apply: systemctl restart cqlan")
+		fmt.Println("restart cqlan to apply: " + restartHint(c, "cqlan"))
 	case "clear-password":
 		c.Portal.PasswordSHA256 = ""
 		if err := config.Save(*cfgPath, c); err != nil {
@@ -1163,7 +1181,7 @@ func cmdPortal(args []string) error {
 			return err
 		}
 		fmt.Printf("saved %d quick links\n", len(out))
-		fmt.Println("note: restart cqlan to apply: systemctl restart cqlan")
+		fmt.Println("note: restart cqlan to apply: " + restartHint(c, "cqlan"))
 	case "show":
 		fmt.Printf("portal_url      : %s\npublic host     : %s\nlisten          : %s\nportal username : %s\npassword set    : %v\n",
 			baseURL(c), c.PublicHost, c.Portal.Listen, c.Portal.Username, c.Portal.PasswordSHA256 != "")
@@ -1227,6 +1245,10 @@ func setConfigValue(c *config.Config, key, val string) error {
 		c.Rawgre.PeersConf = val
 	case "rawgre.up_script":
 		c.Rawgre.UpScript = val
+	case "rawgre.down_script":
+		c.Rawgre.DownScript = val
+	case "service.control":
+		c.Service.Control = val
 	case "vless.config_path":
 		c.VLESS.ConfigPath = val
 	case "vless.listen":
@@ -1247,6 +1269,8 @@ func setConfigValue(c *config.Config, key, val string) error {
 		c.PublicHost = val
 	case "state_path":
 		c.StatePath = val
+	case "local_cidrs":
+		c.LocalCIDRs = splitCSV(val)
 	default:
 		return fmt.Errorf("key %q is not settable via CLI (edit %s directly)", key, config.DefaultConfigPath)
 	}
@@ -1341,6 +1365,10 @@ func configValue(c *config.Config, cfgPath, key string) (string, bool) {
 		return c.Rawgre.PeersConf, true
 	case "rawgre.up_script":
 		return c.Rawgre.UpScript, true
+	case "rawgre.down_script":
+		return c.Rawgre.DownScript, true
+	case "service.control":
+		return c.Service.Control, true
 	case "portal.listen":
 		return c.Portal.Listen, true
 	case "portal.downloads_dir":

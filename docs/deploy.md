@@ -17,6 +17,8 @@ CQ-LAN 服务端由三个进程组成（都可单机同机运行，资源占用�
 | 公网云服务器 / VPS | 同一安装脚本 | ✅ 支持 | 需放行 TCP + GRE 协议 47；仅 VLESS 时用 `--skip-rawgre` |
 | Docker / Compose | `packaging/docker/` | ✅ 提供（未在真实 Docker 宿主机实测） | `network_mode: host` + `/dev/net/tun` + `NET_ADMIN/NET_RAW`；容器内需自备/映射配置卷 |
 | OpenWrt 路由器作服务端 | `packaging/openwrt/install-openwrt.sh` | ✅ 已实测（25.12.7 x86_64 VM，procd + fw4） | 需 `kmod-tun`、`ip-full`、nftables；自动加 WAN 放行规则；VLESS 需约 110MB 空间 |
+| 群晖 DSM 7.x（套件中心安装 `cqlan-server` SPK） | `packaging/synology/build-server-spk.sh` + `cqlan-server-setup.sh` | ✅ 已实测（DSM 7.2.2 x86_64 实机） | 未签名套件需 SSH 以 root 执行一次 setup 初始化并提权；详见 [synology-server.md](synology-server.md) |
+| 飞牛 fnOS（应用中心安装 `cqlanserver` fpk） | `packaging/fnos/build-server-fpk.sh`（`pack-server`，纯 Python 打包） | ✅ 已实测（fnOS aarch64 实机） | 应用以 root 运行；向导填写域名/口令；443 被飞牛 nginx 占用时自动用 18443；详见 [fnos-server.md](fnos-server.md) |
 | Windows / macOS 作服务端 | — | ❌ 不支持 | `rawgre` 仅 Linux；客户端另说 |
 
 支持的 CPU 架构：`amd64`、`arm64`、`armv7`、`armv6`、`mipsle`、`mips`（Release 提供对应 `cqlan-<tag>-linux-<arch>.tar.gz`，sing-box 另支持 mips64le 等见官方发布）。
@@ -148,6 +150,17 @@ sh /tmp/install-openwrt.sh --domain vpn.example.com --portal-url http://vpn.exam
 - 卸载：`sh /tmp/install-openwrt.sh --uninstall [--purge]`（会停止并移除服务、二进制与 `cqlan_*` 防火墙规则）。
 
 **已在 OpenWrt 25.12.7 x86_64（VM，fw4 + nftables + procd）实测**：安装脚本自动装 `kmod-tun`/`ip-full`、识别 443 被 uhttpd 占用改 18443、生成 `/etc/init.d/{rawgre,singbox,cqlan}` 与 nft 表 `ip cqlan-nat` / `inet cqlan-fwd`、fw4 放行 8088/18443/gre；`cqlan doctor` 全绿；Karing 订阅经 VLESS 访问服务器本机门户与 88 网段成功、外网被拒；rawgre 客户端（CT）与 OpenWrt 服务端建立 GRE 隧道，服务端 ping 客户端隧道 IP 100.100.100.10 成功。
+
+## 4.5 NAS 套件（群晖 DSM / 飞牛 fnOS）
+
+服务端可以直接装在一台 24 小时开机的 NAS 上（NAS 有公网入口，或路由器可映射门户 TCP、VLESS TCP 与 **协议 47**）：
+
+- **群晖 DSM 7+**：`cqlan-server-<版本>.spk`（套件中心手动安装）→ SSH 以 root 执行
+  `sudo sh /var/packages/cqlan-server/target/bin/cqlan-server-setup.sh --domain vpn.example.com --portal-password '强口令'`。
+  DSM 7 不允许未签名套件以 root 运行，故与网关客户端套件一样需要这一次 SSH 提权初始化（脚本会安装受限 sudoers 规则，之后套件中心可正常启停）。详见 [synology-server.md](synology-server.md)。
+- **飞牛 fnOS**：`CQ-LAN-fnos-cqlanserver-<版本>.fpk`（应用中心手动安装），向导填写公网访问地址、门户端口、管理员口令、是否启用 VLESS / 网关隧道与可选局域网网段；装好即启动，`/portal`、`/admin` 可用。应用中心可启停，应用设置可改配置（自动重启生效）。详见 [fnos-server.md](fnos-server.md)。
+
+两者都安装 `cqlan` + `rawgre`(server) + `sing-box` 三个进程；DSM 443 被系统 nginx 占用、飞牛 443 被其 nginx 占用，VLESS 会自动改用 **18443**，门户保持 **8088**。NAS 上的防火墙（DSM 控制面板防火墙 / 飞牛防火墙策略）需放行门户 TCP、VLESS TCP 与 GRE 47。
 
 ## 5. 安装后检查
 

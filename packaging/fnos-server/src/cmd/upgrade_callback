@@ -1,0 +1,9 @@
+#!/bin/bash
+chmod 755 "${TRIM_APPDEST}/bin/"* "${TRIM_APPDEST}/server/"*.sh 2>/dev/null || true
+chmod 644 "${TRIM_APPDEST}/server/"*.tpl.sh 2>/dev/null || true
+# keep existing config.conf / server.yaml / device data; main start will re-apply binary versions
+if [ -n "${TRIM_PKGETC:-}" ] && [ ! -f "${TRIM_PKGETC}/config.conf" ] && [ -f "/var/apps/${TRIM_APPNAME}/etc/config.conf" ]; then
+    cp -f "/var/apps/${TRIM_APPNAME}/etc/config.conf" "${TRIM_PKGETC}/config.conf" 2>/dev/null || true
+    chmod 600 "${TRIM_PKGETC}/config.conf" 2>/dev/null || true
+fi
+exit 0

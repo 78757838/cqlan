@@ -1,0 +1,6 @@
+#!/bin/bash
+MAIN="/var/apps/${TRIM_APPNAME}/cmd/main"
+if [ -x "$MAIN" ]; then
+    bash "$MAIN" stop >/dev/null 2>&1 || true
+fi
+exit 0

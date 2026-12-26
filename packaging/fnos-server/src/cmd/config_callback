@@ -1,0 +1,21 @@
+#!/bin/bash
+# Apply app-settings wizard changes to config.conf and restart the server if running
+CMD_DIR="$(cd "$(dirname "$0")" && pwd)"
+[ -f "$CMD_DIR/lib_config.sh" ] && . "$CMD_DIR/lib_config.sh"
+LOG_FILE_CHANGE="${TRIM_PKGVAR:-/tmp}/config-change.log"
+mkdir -p "${TRIM_PKGVAR:-/tmp}" 2>/dev/null || true
+if ! cs_conf_save_from_wizard >> "$LOG_FILE_CHANGE" 2>&1; then
+    exit 1
+fi
+MAIN="/var/apps/${TRIM_APPNAME}/cmd/main"
+[ -x "$MAIN" ] || MAIN="$CMD_DIR/main"
+CTL="${TRIM_PKGVAR:-}/control"
+if [ -x "$CTL" ] && "$CTL" status >/dev/null 2>&1; then
+    bash "$MAIN" stop >> "$LOG_FILE_CHANGE" 2>&1 || true
+    sleep 1
+    if ! bash "$MAIN" start >> "$LOG_FILE_CHANGE" 2>&1; then
+        echo "配置已保存，但重启服务失败；请查看应用数据目录 logs/setup.log" > "${TRIM_TEMP_LOGFILE:-/dev/null}" 2>/dev/null || true
+        exit 1
+    fi
+fi
+exit 0

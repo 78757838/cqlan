@@ -1,0 +1,20 @@
+#!/bin/bash
+# Pre-uninstall cleanup (runs while app files/config still exist):
+# stop services, remove firewall rules, and remove data this app created outside its dirs.
+APPNAME="${TRIM_APPNAME:-cqlanserver}"
+VAR="${TRIM_PKGVAR:-/var/apps/$APPNAME/var}"
+ETC="${TRIM_PKGETC:-/var/apps/$APPNAME/etc}"
+MAIN="/var/apps/$APPNAME/cmd/main"
+if [ -x "$MAIN" ]; then
+    bash "$MAIN" stop >/dev/null 2>&1 || true
+fi
+if [ -x "$VAR/control" ]; then
+    "$VAR/control" stop >/dev/null 2>&1 || true
+    "$VAR/control" cleanup-firewall >/dev/null 2>&1 || true
+fi
+rm -f /usr/local/bin/cqlan /usr/local/bin/rawgre /usr/local/bin/sing-box /usr/local/bin/cqlan-server-ctl
+rm -f /etc/sysctl.d/99-cqlan.conf 2>/dev/null || true
+# remove persistent app data (@appconf / @appdata contents) so uninstall leaves no keys/admin password behind
+rm -rf "${ETC:?}"/* 2>/dev/null || true
+rm -rf "${VAR:?}"/* 2>/dev/null || true
+exit 0

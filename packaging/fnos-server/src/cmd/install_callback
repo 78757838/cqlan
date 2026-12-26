@@ -1,0 +1,10 @@
+#!/bin/bash
+# Save wizard config into $TRIM_PKGETC/config.conf (0600)
+CMD_DIR="$(cd "$(dirname "$0")" && pwd)"
+[ -f "$CMD_DIR/lib_config.sh" ] && . "$CMD_DIR/lib_config.sh"
+chmod 755 "${TRIM_APPDEST}/bin/"* "${TRIM_APPDEST}/server/"*.sh 2>/dev/null || true
+chmod 644 "${TRIM_APPDEST}/server/"*.tpl.sh 2>/dev/null || true
+if ! cs_conf_save_from_wizard; then
+    exit 1
+fi
+exit 0
