@@ -34,7 +34,13 @@ import (
 //go:embed portal.html
 var portalHTML string
 
-var portalTmpl = template.Must(template.New("portal").Parse(portalHTML))
+//go:embed admin.html
+var adminHTML string
+
+var (
+	portalTmpl = template.Must(template.New("portal").Parse(portalHTML))
+	adminTmpl  = template.Must(template.New("admin").Parse(adminHTML))
+)
 
 // Server is the cqlan HTTP server.
 type Server struct {
@@ -94,6 +100,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/portal/invite/", s.handleInviteDownload)
 	mux.HandleFunc("/api/routes/", s.handleRoutes)
 	mux.HandleFunc("/api/status", s.handleStatus)
+	s.mountAdmin(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {
 			http.Redirect(w, r, "/portal", http.StatusFound)
@@ -133,6 +140,11 @@ func isPrivateClient(remoteAddr string) bool {
 // portal password is configured and presented via HTTP Basic auth.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/admin") {
+			// The admin console performs its own session authentication.
+			next.ServeHTTP(w, r)
+			return
+		}
 		if isPublicPath(r.URL.Path) || isPrivateClient(r.RemoteAddr) {
 			next.ServeHTTP(w, r)
 			return

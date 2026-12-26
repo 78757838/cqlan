@@ -51,6 +51,7 @@ var (
 	srcIface    = flag.String("srcif", "pppoe-wan", "interface whose IPv4 is used as outer source")
 	keyFile     = flag.String("key-file", "/etc/rawgre.key", "file containing hex 32-byte PSK")
 	peersConfig = flag.String("peers-config", "", "server multi-peer config file: lines of <name> <keyfile> <cidr1,cidr2,...>")
+	verifySrc   = flag.Bool("verify-src", true, "server: drop packets whose inner IPv4 source is outside the peer's tunnel IP / LAN CIDRs")
 	mtu         = flag.Int("mtu", 1400, "TUN interface MTU hint (set via ip link externally)")
 	verbose     = flag.Bool("v", false, "log packets/errors")
 )
@@ -488,6 +489,25 @@ func runMultiServer() {
 		}
 		if len(plain) == 0 {
 			continue
+		}
+		// Anti-spoofing: the inner IPv4 source must belong to the peer's own
+		// tunnel address or one of its declared LAN networks.
+		if *verifySrc && len(plain) >= 20 && plain[0]>>4 == 4 {
+			innerSrc := binary.BigEndian.Uint32(plain[12:16])
+			ok := false
+			for _, nw := range matched.nets {
+				if nw.Contains(u32ToIP(innerSrc)) {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				errCount.Add(1)
+				if *verbose {
+					log.Printf("peer %s: drop spoofed inner src %s", matched.name, u32ToIP(innerSrc))
+				}
+				continue
+			}
 		}
 		if _, err := syscall.Write(tunFD, plain); err != nil {
 			errCount.Add(1)

@@ -3,12 +3,15 @@
 package apply
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/cqiot/cqlan/internal/config"
 )
@@ -97,6 +100,15 @@ func RenderSingBox(c *config.Config) ([]byte, error) {
 		}
 		users = append(users, map[string]any{"uuid": u.UUID, "flow": c.VLESS.Flow})
 	}
+	route := map[string]any{"final": "direct"}
+	if !c.VLESS.AllowInternet {
+		// Destination ACL: clients may only reach registered internal networks
+		// (and the tunnel subnet); anything else is rejected server-side.
+		route["rules"] = []any{
+			map[string]any{"ip_cidr": c.ClientAllowedCIDRs(), "outbound": "direct"},
+			map[string]any{"action": "reject"},
+		}
+	}
 	cfg := map[string]any{
 		"log": map[string]any{"level": "info", "timestamp": true},
 		"inbounds": []any{
@@ -122,6 +134,7 @@ func RenderSingBox(c *config.Config) ([]byte, error) {
 			},
 		},
 		"outbounds": []any{map[string]any{"type": "direct", "tag": "direct"}},
+		"route":     route,
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
@@ -170,4 +183,131 @@ func SortedCIDRs(in []string) []string {
 	out := append([]string{}, in...)
 	sort.Strings(out)
 	return out
+}
+
+// writeIfChanged writes data to path when it differs, keeping a timestamped backup.
+func writeIfChanged(path string, data []byte, mode os.FileMode) (changed bool, err error) {
+	old, err := os.ReadFile(path)
+	if err == nil && bytes.Equal(old, data) {
+		return false, nil
+	}
+	if err == nil && len(old) > 0 {
+		backup := path + ".bak-" + time.Now().Format("20060102-150405")
+		if berr := config.WriteFileAtomic(backup, old, mode); berr != nil {
+			return false, fmt.Errorf("backup %s: %w", path, berr)
+		}
+	}
+	if werr := config.WriteFileAtomic(path, data, mode); werr != nil {
+		return false, werr
+	}
+	return true, nil
+}
+
+// RestartService runs `systemctl restart <unit>`; it is a no-op returning an
+// error when systemctl is unavailable.
+func RestartService(unit string) error {
+	path, err := exec.LookPath("systemctl")
+	if err != nil {
+		return fmt.Errorf("systemctl not found")
+	}
+	out, err := exec.Command(path, "restart", unit).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("systemctl restart %s: %v: %s", unit, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// SyncSingBox regenerates the managed sing-box config and restarts sing-box
+// when the content changed. It is skipped when the target file does not exist
+// (e.g. a fresh box that has not installed sing-box yet).
+func SyncSingBox(c *config.Config) (changed, skipped bool, err error) {
+	if !c.VLESS.Enabled || c.VLESS.ConfigPath == "" {
+		return false, true, nil
+	}
+	if _, err := os.Stat(c.VLESS.ConfigPath); err != nil {
+		return false, true, nil
+	}
+	data, err := RenderSingBox(c)
+	if err != nil {
+		return false, false, err
+	}
+	changed, err = writeIfChanged(c.VLESS.ConfigPath, data, 0o600)
+	if err != nil || !changed {
+		return changed, false, err
+	}
+	if err := RestartService("sing-box"); err != nil {
+		return true, false, err
+	}
+	return true, false, nil
+}
+
+// SyncRawgre regenerates rawgre-server.conf and rawgre-up.sh and restarts
+// rawgre when either changed. Skipped when the peers config does not exist.
+func SyncRawgre(c *config.Config) (changed, skipped bool, err error) {
+	if !c.Rawgre.Enabled || c.Rawgre.PeersConf == "" {
+		return false, true, nil
+	}
+	if _, err := os.Stat(c.Rawgre.PeersConf); err != nil {
+		return false, true, nil
+	}
+	peersChanged, err := writeIfChanged(c.Rawgre.PeersConf, RenderRawgrePeers(c), 0o600)
+	if err != nil {
+		return false, false, err
+	}
+	upChanged := false
+	if c.Rawgre.UpScript != "" {
+		if _, statErr := os.Stat(c.Rawgre.UpScript); statErr == nil {
+			upChanged, err = writeIfChanged(c.Rawgre.UpScript, RenderUpScript(c), 0o755)
+			if err != nil {
+				return peersChanged, false, err
+			}
+		}
+	}
+	if !peersChanged && !upChanged {
+		return false, false, nil
+	}
+	if err := RestartService("rawgre"); err != nil {
+		return true, false, err
+	}
+	return true, false, nil
+}
+
+// SyncReport describes what an automatic sync did (for CLI / admin feedback).
+type SyncReport struct {
+	SingBoxChanged bool
+	SingBoxSkipped bool
+	RawgreChanged  bool
+	RawgreSkipped  bool
+	Messages       []string
+}
+
+// AutoSync applies pending config changes to the managed services according to
+// the auto_apply settings. Errors are collected in Messages instead of aborting.
+func AutoSync(c *config.Config) SyncReport {
+	var r SyncReport
+	if c.VLESS.AutoApplyEnabled() {
+		changed, skipped, err := SyncSingBox(c)
+		r.SingBoxChanged, r.SingBoxSkipped = changed, skipped
+		switch {
+		case err != nil:
+			r.Messages = append(r.Messages, "sing-box: "+err.Error())
+		case skipped:
+			r.Messages = append(r.Messages, "sing-box: 未托管（配置文件不存在，跳过）")
+		case changed:
+			r.Messages = append(r.Messages, "sing-box: 已更新用户并重启")
+		}
+	}
+	if c.Rawgre.AutoApplyEnabled() {
+		changed, skipped, err := SyncRawgre(c)
+		r.RawgreChanged, r.RawgreSkipped = changed, skipped
+		switch {
+		case err != nil:
+			r.Messages = append(r.Messages, "rawgre: "+err.Error())
+		case skipped:
+			r.Messages = append(r.Messages, "rawgre: 未托管（配置文件不存在，跳过）")
+		case changed:
+			r.Messages = append(r.Messages, "rawgre: 已更新站点并重启（隧道瞬断数秒）")
+		}
+	}
+	return r
 }

@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Brand}} · 管理后台</title>
+<style>
+  :root{
+    --bg:#f4f6fb; --card:#ffffff; --text:#1c2330; --muted:#6b7484; --line:#e6e9f0;
+    --brand:#1a6dff; --brand2:#0fb8a0; --ok:#0f9d58; --bad:#d93025; --warn:#c77700;
+    --radius:16px; --shadow:0 6px 24px rgba(24,39,75,.07), 0 1px 3px rgba(24,39,75,.05);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);overflow-x:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    font-size:15px;line-height:1.6}
+  a{color:var(--brand);text-decoration:none}
+  .wrap{max-width:1120px;margin:0 auto;padding:24px 18px 56px}
+
+  header.top{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;margin-bottom:20px}
+  .brand{display:flex;align-items:center;gap:13px;min-width:0}
+  .logo{width:44px;height:44px;border-radius:13px;flex:none;background:linear-gradient(135deg,var(--brand),var(--brand2));
+    display:grid;place-items:center;color:#fff;font-weight:800;font-size:18px;box-shadow:0 6px 16px rgba(26,109,255,.28)}
+  .brand h1{margin:0;font-size:20px;line-height:1.25}
+  .brand p{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+  .top-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+  .btn{appearance:none;border:1px solid var(--line);background:#fff;color:var(--text);padding:7px 12px;border-radius:10px;
+    font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:.15s;text-decoration:none;line-height:1.3}
+  .btn:hover{border-color:#cfd6e4;transform:translateY(-1px)}
+  .btn.primary{background:linear-gradient(135deg,var(--brand),#2f8bff);border-color:transparent;color:#fff;box-shadow:0 5px 14px rgba(26,109,255,.28)}
+  .btn.primary:hover{filter:brightness(1.04)}
+  .btn.small{padding:5px 9px;font-size:12px;border-radius:9px}
+  .btn.danger{color:var(--bad);border-color:#f3c9c4;background:#fff7f6}
+  .btn.danger:hover{border-color:#e8a59e}
+  .btn.ok{color:var(--ok);border-color:#bfe5cf;background:#f6fdf9}
+
+  .flash{border-radius:12px;padding:10px 14px;font-size:13.5px;margin-bottom:16px;border:1px solid transparent}
+  .flash.ok{background:#e9f8ef;border-color:#c3e8d2;color:#0b6b3e}
+  .flash.err{background:#fdecea;border-color:#f5c6c0;color:#a12318}
+
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:8px}
+  .stat{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;box-shadow:var(--shadow)}
+  .stat b{display:block;font-size:21px;line-height:1.3}
+  .stat span{color:var(--muted);font-size:12.5px}
+
+  h2.sec{font-size:16px;margin:28px 0 12px;display:flex;align-items:center;gap:10px}
+  h2.sec .bar{width:4px;height:17px;border-radius:3px;background:linear-gradient(180deg,var(--brand),var(--brand2))}
+  h2.sec small{font-weight:400;color:var(--muted);font-size:12.5px}
+
+  .grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(430px,1fr))}
+  @media (max-width:560px){.grid{grid-template-columns:1fr}.wrap{padding:16px 12px 44px}.brand h1{font-size:18px}}
+  .grid>*{min-width:0}
+
+  .card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px 16px 14px;min-width:0}
+  .card-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .card-head .name{font-weight:700;font-size:15.5px}
+  .tag{font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;background:#eef2f9;color:#485468;white-space:nowrap}
+  .tag.ok{background:#e7f6ee;color:var(--ok)}
+  .tag.off{background:#fdecea;color:var(--bad)}
+  .tag.lan{background:#e8f7f4;color:#087f6d}
+  .tag.win{background:#e8efff;color:#1a55c9}
+  .tag.warn{background:#fff3e0;color:var(--warn)}
+
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:12.5px;color:var(--muted);margin-top:6px}
+  .kv b{color:var(--text);font-weight:600}
+  .kv>span:nth-child(odd){white-space:nowrap}
+  .chips{display:flex;gap:5px;flex-wrap:wrap;min-width:0}
+  .chip{font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#f2f4f9;border:1px solid #e6e9f0;
+    border-radius:7px;padding:1px 7px;color:#3c4658;word-break:break-all}
+  .copybox{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:#f8f9fc;border-radius:10px;padding:6px 8px 6px 10px;margin-top:8px}
+  .copybox code{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;color:#3c4658;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px;align-items:center}
+  .actions form{display:inline;margin:0}
+  .inline-form{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px}
+  .inline-form input[type=text]{flex:1;min-width:150px;border:1px solid var(--line);border-radius:9px;padding:6px 9px;font-size:12.5px;background:#f8f9fc;outline:none}
+  .inline-form input[type=text]:focus{border-color:var(--brand);background:#fff}
+
+  details.add{margin-top:12px;background:#fff;border:1px dashed #cbd3e1;border-radius:14px;padding:0 14px}
+  details.add summary{cursor:pointer;padding:12px 0;font-weight:700;font-size:13.5px;color:var(--brand);user-select:none}
+  details.add[open] summary{padding-bottom:8px;border-bottom:1px solid var(--line);margin-bottom:10px}
+  .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 14px;padding-bottom:12px}
+  .field{display:flex;flex-direction:column;gap:4px;min-width:0}
+  .field label{font-size:12px;color:#485468;font-weight:600}
+  .field input[type=text],.field select{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;background:#f8f9fc;outline:none;min-width:0}
+  .field input[type=text]:focus,.field select:focus{border-color:var(--brand);background:#fff}
+  .field .hint{font-size:11.5px;color:var(--muted)}
+  .check{display:flex;align-items:center;gap:7px;font-size:13px;padding-top:20px}
+  .form-foot{display:flex;justify-content:flex-end;gap:8px;padding:0 0 12px}
+
+  .qr-mini{width:92px;height:92px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:4px;flex:none;cursor:zoom-in}
+  .site-flex{display:flex;gap:14px;align-items:flex-start}
+  .site-flex>div{min-width:0;flex:1}
+
+  footer{margin-top:30px;color:#8a93a3;font-size:12px;text-align:center;line-height:1.8}
+  #toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);opacity:0;background:#1c2330;color:#fff;
+    padding:9px 16px;border-radius:999px;font-size:13px;transition:.2s;pointer-events:none;z-index:50}
+  #toast.show{opacity:.95;transform:translateX(-50%) translateY(0)}
+  #modal{position:fixed;inset:0;background:rgba(15,22,35,.55);display:none;align-items:center;justify-content:center;z-index:60;padding:20px}
+  #modal.show{display:flex}
+  #modal .inner{background:#fff;border-radius:18px;padding:16px;max-width:min(92vw,420px);width:100%;text-align:center}
+  #modal img{width:100%;max-width:360px;border-radius:10px;display:block;margin:0 auto}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div class="logo">CQ</div>
+      <div>
+        <h1>{{.Brand}} · 管理后台</h1>
+        <p>用户 / 站点 / 邀请 / 路由 · {{.PortalURL}}</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <a class="btn" href="/portal" target="_blank" rel="noreferrer">打开门户</a>
+      <form method="post" action="/admin/logout"><button class="btn" type="submit">退出登录</button></form>
+    </div>
+  </header>
+
+  {{if .Msg}}<div class="flash ok">{{.Msg}}</div>{{end}}
+  {{if .Err}}<div class="flash err">{{.Err}}</div>{{end}}
+
+  <div class="stats">
+    <div class="stat"><b>{{len .Users}}</b><span>终端用户（Karing 订阅）</span></div>
+    <div class="stat"><b>{{len .Sites}}</b><span>站点 / Windows 客户端</span></div>
+    <div class="stat"><b>r{{.Rev}}</b><span>路由版本 · v{{.Version}}</span></div>
+    <div class="stat"><b>{{if .AllowInternet}}允许公网出口{{else}}仅内网白名单{{end}}</b>
+      <span>{{len .AllowedCIDRs}} 个可访问网段 · VLESS 限制在服务端执行</span></div>
+  </div>
+
+  <h2 class="sec"><span class="bar"></span>终端用户 <small>Karing 订阅 · 禁用/轮换立即生效（自动重启 sing-box）</small></h2>
+  <div class="grid">
+    {{range .Users}}
+    <div class="card">
+      <div class="card-head">
+        <span class="name">{{.Name}}</span>
+        {{if .Active}}<span class="tag ok">{{.Status}}</span>{{else}}<span class="tag off">{{.Status}}</span>{{end}}
+        <span class="tag">{{.Expires}}</span>
+        {{if .Remark}}<span class="tag">{{.Remark}}</span>{{end}}
+      </div>
+      <div class="kv">
+        <span>可访问网段</span><span class="chips">{{range .Routes}}<span class="chip">{{.}}</span>{{end}}</span>
+        <span>订阅拉取</span><span><b>{{.Hits}}</b> 次{{if .LastSeen}} · {{.LastSeen}}{{end}}{{if .LastIP}} · {{.LastIP}}{{end}}</span>
+        <span>流量 / 配额</span><span><b>{{.Used}}</b> / {{.Quota}}</span>
+      </div>
+      <div class="copybox">
+        <code id="sub-{{.Name}}">{{.SubURL}}</code>
+        <button class="btn small" type="button" onclick="copyText(document.getElementById('sub-{{.Name}}').textContent, this)">复制订阅</button>
+      </div>
+      <div class="actions">
+        {{if .Active}}
+        <form method="post" action="/admin/action" onsubmit="return confirm('禁用用户 {{.Name}}？其订阅会立即 403，已拉取的配置将无法连接。')">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="op" value="user.disable"><input type="hidden" name="name" value="{{.Name}}">
+          <button class="btn small danger" type="submit">禁用</button>
+        </form>
+        {{else}}
+        <form method="post" action="/admin/action">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="op" value="user.enable"><input type="hidden" name="name" value="{{.Name}}">
+          <button class="btn small ok" type="submit">启用</button>
+        </form>
+        {{end}}
+        <form method="post" action="/admin/action" onsubmit="return confirm('轮换 {{.Name}} 的 UUID 与订阅 token？旧订阅与旧配置立即失效。')">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="op" value="user.rotate"><input type="hidden" name="name" value="{{.Name}}">
+          <button class="btn small" type="submit">轮换凭证</button>
+        </form>
+        <form method="post" action="/admin/action" onsubmit="return confirm('删除用户 {{.Name}}？此操作不可恢复。')">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="op" value="user.rm"><input type="hidden" name="name" value="{{.Name}}">
+          <button class="btn small danger" type="submit">删除</button>
+        </form>
+        <img class="qr-mini" src="{{.QRURL}}" alt="二维码" loading="lazy" onclick="zoom('{{.QRURL}}')">
+      </div>
+    </div>
+    {{end}}
+  </div>
+  <details class="add">
+    <summary>+ 添加终端用户</summary>
+    <form method="post" action="/admin/action">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="op" value="user.add">
+      <div class="form-grid">
+        <div class="field"><label>用户名 *</label><input type="text" name="name" required placeholder="alice" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,31}"></div>
+        <div class="field"><label>到期时间（可空=长期）</label><input type="text" name="expires" placeholder="2027-12-31"></div>
+        <div class="field"><label>流量配额（字节，0=不限）</label><input type="text" name="quota" placeholder="0"></div>
+        <div class="field"><label>备注</label><input type="text" name="remark" placeholder="可选"></div>
+        <div class="field" style="grid-column:1/-1"><label>自定义可访问网段（可空=默认全部已登记内网）</label><input type="text" name="routes" placeholder="192.168.200.0/24,192.168.88.0/24"></div>
+      </div>
+      <div class="form-foot"><button class="btn primary" type="submit">添加用户</button></div>
+    </form>
+  </details>
+
+  <h2 class="sec"><span class="bar"></span>站点与 Windows 客户端 <small>邀请含站点密钥 · 增删站点会自动重启 rawgre（隧道瞬断数秒）</small></h2>
+  <div class="grid">
+    {{range .Sites}}
+    <div class="card">
+      <div class="card-head">
+        <span class="name">{{.Name}}</span>
+        <span class="tag {{if eq .KindLabel "Windows 客户端"}}win{{else}}ok{{end}}">{{.KindLabel}}</span>
+        {{if .AllowLAN}}<span class="tag lan">允许访问本地局域网</span>{{end}}
+        {{if .KeyMissing}}<span class="tag off">密钥缺失</span>{{end}}
+      </div>
+      <div class="site-flex">
+        <div>
+          <div class="kv">
+            <span>隧道地址</span><span class="chips"><span class="chip">{{.TunnelIP}}</span></span>
+            <span>所在局域网</span><span class="chips">{{range .LANCIDRs}}<span class="chip">{{.}}</span>{{end}}{{if not .LANCIDRs}}<span>未登记</span>{{end}}</span>
+            <span>远端网段</span><span class="chips">{{range .Routes}}<span class="chip">{{.}}</span>{{end}}</span>
+          </div>
+        </div>
+        {{if .InviteOK}}<img class="qr-mini" src="{{.QRURL}}" alt="邀请二维码" loading="lazy" onclick="zoom('{{.QRURL}}')">{{end}}
+      </div>
+      <div class="copybox">
+        <code id="sync-{{.Name}}">{{.SyncCmd}}</code>
+        <button class="btn small" type="button" onclick="copyText(document.getElementById('sync-{{.Name}}').textContent, this)">复制同步命令</button>
+      </div>
+      <div class="actions">
+        {{if .InviteOK}}<a class="btn small primary" href="{{.DownloadURL}}">下载 .cqlan 邀请</a>
+        <button class="btn small" type="button" onclick="copyText({{printf "%q" .InviteLink}}, this)">复制 cqlan://</button>{{end}}
+        <form method="post" action="/admin/action" onsubmit="return confirm('轮换 {{.Name}} 的路由同步 token？站点需更新脚本里的 token 才能继续同步路由。')">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="op" value="site.rotatetoken"><input type="hidden" name="name" value="{{.Name}}">
+          <button class="btn small" type="submit">轮换路由 token</button>
+        </form>
+        <form method="post" action="/admin/action" onsubmit="return confirm('删除站点 {{.Name}}？将重启 rawgre 并吊销其访问。')">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="op" value="site.rm"><input type="hidden" name="name" value="{{.Name}}">
+          <button class="btn small danger" type="submit">删除站点</button>
+        </form>
+      </div>
+      <form class="inline-form" method="post" action="/admin/action">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="op" value="site.setlan"><input type="hidden" name="name" value="{{.Name}}">
+        <input type="text" name="lan_cidrs" value="{{range $i, $c := .LANCIDRs}}{{if $i}},{{end}}{{$c}}{{end}}" placeholder="192.168.22.0/24">
+        <button class="btn small" type="submit">更新 LAN 网段</button>
+      </form>
+    </div>
+    {{end}}
+  </div>
+  <details class="add">
+    <summary>+ 添加站点 / Windows 客户端</summary>
+    <form method="post" action="/admin/action">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="op" value="site.add">
+      <div class="form-grid">
+        <div class="field"><label>站点名 *</label><input type="text" name="name" required placeholder="win-zhang" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,31}"></div>
+        <div class="field"><label>类型</label><select name="kind"><option value="site">固定站点（路由器/NAS/飞牛）</option><option value="windows">Windows 客户端</option></select></div>
+        <div class="field"><label>所在局域网（逗号分隔）</label><input type="text" name="lan_cidrs" placeholder="192.168.22.0/24"></div>
+        <div class="field"><label>隧道地址（可空自动分配）</label><input type="text" name="tunnel_ip" placeholder="自动从 .10 起分配"></div>
+        <div class="field"><label>自定义远端网段（可空=默认全部其他内网）</label><input type="text" name="routes" placeholder="可空"></div>
+        <div class="field"><label>备注</label><input type="text" name="remark" placeholder="可选"></div>
+        <label class="check"><input type="checkbox" name="allow_lan" value="1" checked> 允许访问本地局域网（allow_lan）</label>
+      </div>
+      <div class="form-foot"><button class="btn primary" type="submit">添加站点并生成邀请</button></div>
+    </form>
+  </details>
+
+  <footer>
+    当前 VLESS 允许访问的网段：{{range .AllowedCIDRs}}<span class="chip">{{.}}</span> {{end}}<br>
+    自动生效：sing-box {{if .AutoSingbox}}开启{{else}}关闭{{end}} · rawgre {{if .AutoRawgre}}开启{{else}}关闭{{end}} ·
+    公网访问 /portal 与 /admin 均需登录 · v{{.Version}} · r{{.Rev}}
+  </footer>
+</div>
+
+<div id="toast">已复制</div>
+<div id="modal" onclick="this.classList.remove('show')"><div class="inner"><img id="modal-img" src="" alt=""></div></div>
+<script>
+function toast(msg){var t=document.getElementById('toast');t.textContent=msg||'已复制';t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('show')},1600)}
+function copyText(text,btn){
+  var done=function(){toast('已复制');if(btn){var o=btn.textContent;btn.textContent='已复制 ✓';setTimeout(function(){btn.textContent=o},1200)}};
+  if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(text).then(done,function(){fallback(text,done)})}else{fallback(text,done)}
+}
+function fallback(text,done){var ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');done()}catch(e){alert(text)}document.body.removeChild(ta)}
+function zoom(src){var m=document.getElementById('modal');document.getElementById('modal-img').src=src;m.classList.add('show')}
+</script>
+</body>
+</html>

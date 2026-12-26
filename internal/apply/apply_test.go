@@ -124,6 +124,40 @@ func TestRenderSingBox(t *testing.T) {
 	if len(doc.Inbounds) != 1 {
 		t.Fatalf("inbounds = %d", len(doc.Inbounds))
 	}
+	// Destination ACL: route rules allow only internal CIDRs, then reject everything else.
+	var route struct {
+		Rules []map[string]any `json:"rules"`
+		Final string           `json:"final"`
+	}
+	if err := json.Unmarshal(b, &struct {
+		Route *struct {
+			Rules []map[string]any `json:"rules"`
+			Final string           `json:"final"`
+		} `json:"route"`
+	}{Route: &route}); err != nil {
+		t.Fatal(err)
+	}
+	if len(route.Rules) != 2 || route.Final != "direct" {
+		t.Fatalf("unexpected route: %+v", route)
+	}
+	cidrs := route.Rules[0]["ip_cidr"].([]any)
+	joined := ""
+	for _, v := range cidrs {
+		joined += v.(string) + ","
+	}
+	for _, want := range []string{"192.168.88.0/24", "192.168.200.0/24", "192.168.9.100/32", "100.100.100.0/24"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("ACL missing %s: %s", want, joined)
+		}
+	}
+	if route.Rules[1]["action"] != "reject" {
+		t.Fatalf("last rule should reject: %+v", route.Rules[1])
+	}
+	for _, v := range cidrs {
+		if v.(string) == "10.9.0.0/16" {
+			t.Fatal("disabled site LAN must not be in client ACL")
+		}
+	}
 	in := doc.Inbounds[0]
 	if in.Type != "vless" || in.ListenPort != 443 || in.Listen != "::" {
 		t.Fatalf("inbound = %+v", in)
@@ -133,6 +167,18 @@ func TestRenderSingBox(t *testing.T) {
 	}
 	if in.TLS.Reality.PrivateKey == "" || len(in.TLS.Reality.ShortID) != 1 || in.TLS.Reality.ShortID[0] != "0123456789abcdef" || in.TLS.Reality.Handshake.Port != 443 {
 		t.Fatalf("reality = %+v", in.TLS.Reality)
+	}
+}
+
+func TestRenderSingBoxAllowInternet(t *testing.T) {
+	c := applyConfig(t)
+	c.VLESS.AllowInternet = true
+	b, err := RenderSingBox(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), `"action": "reject"`) || strings.Contains(string(b), `"rules"`) {
+		t.Fatalf("allow_internet should not emit ACL rules: %s", b)
 	}
 }
 

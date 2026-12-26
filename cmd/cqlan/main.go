@@ -460,7 +460,7 @@ func cmdUser(args []string) error {
 			return err
 		}
 		fmt.Printf("added user %s\n  subscription : %s\n  karing import: %s\n", name, sub.SubscriptionURL(baseURL(c), u.Token), sub.InstallURL(baseURL(c), c, u))
-		fmt.Println("note: run `cqlan apply --write --reload` to add the UUID to sing-box")
+		printAutoSync(c)
 	case "sub":
 		if len(pos) != 1 {
 			return errors.New("usage: cqlan user sub <name>")
@@ -498,7 +498,7 @@ func cmdUser(args []string) error {
 			return err
 		}
 		fmt.Printf("user %s: disabled=%v\n", u.Name, u.Disabled)
-		fmt.Println("note: run `cqlan apply --write --reload` to update sing-box users")
+		printAutoSync(c)
 	case "rotate":
 		if len(pos) != 1 {
 			return errors.New("usage: cqlan user rotate <name>")
@@ -514,7 +514,7 @@ func cmdUser(args []string) error {
 		}
 		_, _ = st.BumpRev()
 		fmt.Printf("rotated user %s\n  subscription: %s\n", u.Name, sub.SubscriptionURL(baseURL(c), u.Token))
-		fmt.Println("note: run `cqlan apply --write --reload` to update sing-box users")
+		printAutoSync(c)
 	case "rm":
 		if len(pos) != 1 {
 			return errors.New("usage: cqlan user rm <name>")
@@ -678,7 +678,8 @@ func cmdSite(args []string) error {
 			return err
 		}
 		fmt.Printf("added site %s\n  kind       : %s\n  tunnel_ip  : %s\n  lan_cidrs  : %s\n  allow_lan  : %v\n  key_file   : %s\n", name, kind, tip, strings.Join(lan, ","), allowLAN, keyPath)
-		fmt.Println("next: cqlan site invite " + name + " --out " + name + ".cqlan ; cqlan apply --write --reload")
+		printAutoSync(c)
+		fmt.Println("next: cqlan site invite " + name + " --out " + name + ".cqlan")
 	case "rm":
 		if len(pos) != 1 {
 			return errors.New("usage: cqlan site rm <name>")
@@ -697,7 +698,8 @@ func cmdSite(args []string) error {
 			return err
 		}
 		_ = st.DropSiteToken(pos[0])
-		fmt.Printf("removed site %s\nnote: run `cqlan apply --write --reload` to update rawgre & routes\n", pos[0])
+		fmt.Printf("removed site %s\n", pos[0])
+		printAutoSync(c)
 	case "list":
 		if asJSON {
 			b, _ := json.MarshalIndent(c.Sites, "", "  ")
@@ -730,7 +732,7 @@ func cmdSite(args []string) error {
 		}
 		_, _ = st.BumpRev()
 		fmt.Printf("site %s lan_cidrs = %s (rev %d)\n", s.Name, strings.Join(lan, ","), st.Rev())
-		fmt.Println("note: run `cqlan apply --write --reload` to refresh server routes")
+		printAutoSync(c)
 	case "rotate-token":
 		if len(pos) != 1 {
 			return errors.New("usage: cqlan site rotate-token <name>")
@@ -1125,4 +1127,13 @@ func (m *multiFlag) String() string { return strings.Join(*m, ",") }
 func (m *multiFlag) Set(v string) error {
 	*m = append(*m, v)
 	return nil
+}
+
+// printAutoSync applies pending config changes to managed services (sing-box /
+// rawgre) and prints what happened. Skipped silently when targets are absent.
+func printAutoSync(c *config.Config) {
+	rep := apply.AutoSync(c)
+	for _, m := range rep.Messages {
+		fmt.Println("auto-apply:", m)
+	}
 }

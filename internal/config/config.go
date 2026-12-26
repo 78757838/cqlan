@@ -43,14 +43,18 @@ type Config struct {
 
 type RawgreConfig struct {
 	Enabled   bool     `yaml:"enabled"`
-	Iface     string   `yaml:"iface"`               // default rawgre0
-	SrcIf     string   `yaml:"srcif"`               // default eth0
-	PeersConf string   `yaml:"peers_conf"`          // default /etc/rawgre-server.conf
-	UpScript  string   `yaml:"up_script"`           // default /usr/local/bin/rawgre-up.sh
-	Keepalive string   `yaml:"keepalive"`           // default 10s
-	MTU       int      `yaml:"mtu"`                 // default 1400
-	ExtraNAT  []string `yaml:"extra_nat,omitempty"` // extra source CIDRs to MASQUERADE toward the WAN (legacy compat)
+	Iface     string   `yaml:"iface"`                // default rawgre0
+	SrcIf     string   `yaml:"srcif"`                // default eth0
+	PeersConf string   `yaml:"peers_conf"`           // default /etc/rawgre-server.conf
+	UpScript  string   `yaml:"up_script"`            // default /usr/local/bin/rawgre-up.sh
+	Keepalive string   `yaml:"keepalive"`            // default 10s
+	MTU       int      `yaml:"mtu"`                  // default 1400
+	ExtraNAT  []string `yaml:"extra_nat,omitempty"`  // extra source CIDRs to MASQUERADE toward the WAN (legacy compat)
+	AutoApply *bool    `yaml:"auto_apply,omitempty"` // restart rawgre automatically after site changes (default true)
 }
+
+// AutoApplyEnabled reports whether rawgre should be re-rendered/restarted automatically (default true).
+func (r RawgreConfig) AutoApplyEnabled() bool { return r.AutoApply == nil || *r.AutoApply }
 
 type VLESSConfig struct {
 	Enabled         bool   `yaml:"enabled"`
@@ -63,9 +67,15 @@ type VLESSConfig struct {
 	PrivateKey      string `yaml:"-"`                // runtime only (never persisted; loaded from PrivateKeyFile)
 	PublicKey       string `yaml:"public_key"`
 	ShortID         string `yaml:"short_id"`
-	HandshakeServer string `yaml:"handshake_server"` // default = SNI
-	HandshakePort   int    `yaml:"handshake_port"`   // default 443
+	HandshakeServer string `yaml:"handshake_server"`         // default = SNI
+	HandshakePort   int    `yaml:"handshake_port"`           // default 443
+	ConfigPath      string `yaml:"config_path,omitempty"`    // managed sing-box config (default /etc/sing-box/config.json)
+	AutoApply       *bool  `yaml:"auto_apply,omitempty"`     // restart sing-box automatically after user changes (default true)
+	AllowInternet   bool   `yaml:"allow_internet,omitempty"` // allow clients to use this server as a general internet exit (default false)
 }
+
+// AutoApplyEnabled reports whether sing-box should be re-rendered/restarted automatically (default true).
+func (v VLESSConfig) AutoApplyEnabled() bool { return v.AutoApply == nil || *v.AutoApply }
 
 type DNSConfig struct {
 	Direct string `yaml:"direct"` // default 223.5.5.5
@@ -186,6 +196,9 @@ func (c *Config) ApplyDefaults() {
 	}
 	if c.VLESS.HandshakePort == 0 {
 		c.VLESS.HandshakePort = 443
+	}
+	if c.VLESS.ConfigPath == "" {
+		c.VLESS.ConfigPath = "/etc/sing-box/config.json"
 	}
 	if c.DNS.Direct == "" {
 		c.DNS.Direct = "223.5.5.5"
@@ -627,4 +640,20 @@ func ValidateTunnelIP(c *Config, ip string) (string, error) {
 func HashPassword(pw string) string {
 	sum := sha256.Sum256([]byte(pw))
 	return hex.EncodeToString(sum[:])
+}
+
+// ClientAllowedCIDRs returns the destinations VLESS clients may reach through
+// this server when vless.allow_internet is false: local LANs, all enabled site
+// LANs, and the tunnel subnet itself.
+func (c *Config) ClientAllowedCIDRs() []string {
+	var out []string
+	out = append(out, c.LocalCIDRs...)
+	for _, s := range c.Sites {
+		if s.Disabled {
+			continue
+		}
+		out = append(out, s.LANCIDRs...)
+	}
+	out = append(out, c.TunnelCIDR)
+	return DedupCIDRs(out)
 }

@@ -110,7 +110,8 @@ portal:
     - {name: "群晖 NAS", url: "https://192.168.9.100:5001"}
 ```
 
-- `cqlan serve` 为常驻进程，提供 `/sub/*`、`/portal`、`/api/*`。默认监听 `0.0.0.0:8088`；如经路由器端口映射暴露到公网（如 `198712161.xyz:18088 -> 88.61:8088`），
+- `/admin` 网页管理后台：管理员用门户口令登录（会话 Cookie，12 小时），支持用户增删/禁用/轮换/删除、站点增删/LAN 修改/邀请与二维码/路由 token 轮换；写操作带 CSRF 校验，成功后自动 `apply` 并重启对应服务。`/admin` 不受内网来源限制（任何来源都必须登录）。
+- `cqlan serve` 为常驻进程，提供 `/sub/*`、`/portal`、`/api/*`、`/admin`。默认监听 `0.0.0.0:8088`；如经路由器端口映射暴露到公网（如 `198712161.xyz:18088 -> 88.61:8088`），
   `/portal*`、`/api/status` 对非内网来源强制要求 HTTP Basic 认证（`portal.username` + `portal.password_sha256`，用 `cqlan portal set-password` 设置）；
   未设置口令时公网只能访问 `/sub/<token>`、`/api/routes/<site-token>`、`/healthz`、`/downloads/*`。
 - 修改配置可用 `cqlan apply`：热更新订阅与路由；需要重启 sing-box/rawgre 时会自行平滑重启。
