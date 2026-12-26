@@ -15,8 +15,8 @@ CQ-LAN 服务端由三个进程组成（都可单机同机运行，资源占用�
 | Debian / Ubuntu 裸机或 VM（systemd） | `scripts/install-server.sh` | ✅ 支持 | x86_64 / arm64 / armv7 / armv6 / mipsle / mips |
 | Proxmox LXC 容器（CT） | 在 CT 内跑同一安装脚本 | ✅ 支持（现网 CT127） | 需给 CT 挂载 `/dev/net/tun`，见下 |
 | 公网云服务器 / VPS | 同一安装脚本 | ✅ 支持 | 需放行 TCP + GRE 协议 47；仅 VLESS 时用 `--skip-rawgre` |
-| Docker / Compose | `packaging/docker/` | ✅ 支持 | `network_mode: host` + `/dev/net/tun` + `NET_ADMIN/NET_RAW` |
-| OpenWrt 路由器作服务端 | `packaging/openwrt/install-openwrt.sh` | ✅ 支持（procd + fw4） | 需 `kmod-tun`、`ip-full`、nftables；自动加 WAN 放行规则 |
+| Docker / Compose | `packaging/docker/` | ✅ 提供（未在真实 Docker 宿主机实测） | `network_mode: host` + `/dev/net/tun` + `NET_ADMIN/NET_RAW`；容器内需自备/映射配置卷 |
+| OpenWrt 路由器作服务端 | `packaging/openwrt/install-openwrt.sh` | ✅ 已实测（25.12.7 x86_64 VM，procd + fw4） | 需 `kmod-tun`、`ip-full`、nftables；自动加 WAN 放行规则；VLESS 需约 110MB 空间 |
 | Windows / macOS 作服务端 | — | ❌ 不支持 | `rawgre` 仅 Linux；客户端另说 |
 
 支持的 CPU 架构：`amd64`、`arm64`、`armv7`、`armv6`、`mipsle`、`mips`（Release 提供对应 `cqlan-<tag>-linux-<arch>.tar.gz`，sing-box 另支持 mips64le 等见官方发布）。
