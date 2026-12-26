@@ -66,6 +66,7 @@ cqlan site invite win-zhang --out win-zhang.cqlan
 | 文档 | 内容 |
 |---|---|
 | [docs/deploy.md](docs/deploy.md) | 部署方式（bare/VM/CT/Docker/OpenWrt/云主机）、端口要求、`cqlan doctor`、卸载 |
+| [docs/server-todo.md](docs/server-todo.md) | 服务端后续待办（HTTPS、设备绑定、流量统计、后台编辑等） |
 | [docs/server-config.md](docs/server-config.md) | `/etc/cqlan/server.yaml` 字段与 CLI |
 | [docs/invite-format.md](docs/invite-format.md) | `.cqlan` 邀请、`cqlan://` 链接、专属 exe 内嵌块 |
 | [docs/subscription-protocol.md](docs/subscription-protocol.md) | `/sub`、`/portal`、`/api/routes`、LAN 上报 |
