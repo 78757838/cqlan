@@ -101,6 +101,14 @@
       <div class="card" style="margin-bottom:14px">
         <h2><span class="bar"></span>配置</h2>
         <div class="note">身份信息（服务端 / 隧道 IP / 密钥 / 激活）一般由邀请导入；修改后若站点已绑定设备，需管理员在服务端「解绑设备」并重新导入新邀请。</div>
+        <details class="adv" open style="margin-top:0">
+          <summary>导入邀请（粘贴连接信息链接或 .cqlan 文件内容）</summary>
+          <div><textarea id="f-invite" placeholder="cqlan://v1/... 或 {&quot;schema&quot;:&quot;cqlan/invite/v1&quot;,...}"></textarea></div>
+          <div class="btns" style="margin-top:8px">
+            <button type="button" class="primary" onclick="importInvite()">导入邀请并应用</button>
+          </div>
+          <div class="msg" id="inv-msg"></div>
+        </details>
         <form id="cfg-form" onsubmit="return false">
           <div class="row">
             <div><label>名称</label><input type="text" id="f-name"></div>
@@ -152,9 +160,9 @@
           </details>
           <div class="btns">
             <button type="button" class="primary" onclick="saveConfig()">保存并应用</button>
-            <button type="button" class="ghost" onclick="action('/api/resync')">重新同步路由</button>
-            <button type="button" class="ghost" onclick="action('/api/restart')">重启隧道</button>
-            <button type="button" class="ghost" onclick="location.href='/api/diagnostics'">下载诊断包</button>
+            <button type="button" class="ghost" onclick="action('api/resync')">重新同步路由</button>
+            <button type="button" class="ghost" onclick="action('api/restart')">重启隧道</button>
+            <button type="button" class="ghost" onclick="location.href=api('api/diagnostics')">下载诊断包</button>
           </div>
           <div class="msg" id="form-msg"></div>
         </form>
@@ -169,6 +177,8 @@
 <div id="toast">已复制</div>
 <script>
 const $=id=>document.getElementById(id);
+const API_BASE=(()=>{let p=location.pathname; if(!p.endsWith('/'))p+='/'; return p;})();
+const api=u=>API_BASE+String(u||'').replace(/^\//,'');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(t){const x=$('toast');x.textContent=t;x.classList.add('show');setTimeout(()=>x.classList.remove('show'),1600)}
 function stateInfo(s){
@@ -179,7 +189,7 @@ function stateInfo(s){
 function fmtUp(sec){sec=Math.floor(sec||0);const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;return (h?h+' 小时 ':'')+(h||m?m+' 分 ':'')+s+' 秒'}
 async function refresh(){
   try{
-    const r=await fetch('/api/status',{cache:'no-store'});
+    const r=await fetch(api('/api/status'),{cache:'no-store'});
     const s=await r.json();
     const si=stateInfo(s);
     $('h-state').className='pill '+si.cls; $('h-state').innerHTML='<i></i>'+si.txt;
@@ -204,7 +214,7 @@ async function refresh(){
     $('probes').innerHTML=(s.probes||[]).map(p=>'<div class="probe"><span>'+esc(p.target)+'</span><span class="'+(p.ok?'ok':'bad')+'">'+(p.ok?p.rtt_ms.toFixed(1)+' ms':esc(p.error||'不可达'))+' <span style="color:var(--muted);font-weight:400;font-size:11.5px">'+esc(p.checked_at)+'</span></span></div>').join('')||'<div class="sub">等待探测…</div>';
   }catch(e){ $('h-state').className='pill bad'; $('h-state').innerHTML='<i></i>状态页离线'; }
   try{
-    const r=await fetch('/api/logs',{cache:'no-store'});
+    const r=await fetch(api('/api/logs'),{cache:'no-store'});
     const d=await r.json();
     const el=$('logs'); const stick=el.scrollTop+el.clientHeight>=el.scrollHeight-20;
     el.textContent=(d.lines||[]).slice(-80).join('\n')||'暂无日志';
@@ -212,7 +222,7 @@ async function refresh(){
   }catch(e){}
 }
 async function loadConfig(){
-  const r=await fetch('/api/config',{cache:'no-store'});
+  const r=await fetch(api('/api/config'),{cache:'no-store'});
   if(!r.ok)return;
   const c=await r.json();
   $('f-name').value=c.name||''; $('f-server').value=c.server||'';
@@ -249,16 +259,30 @@ async function saveConfig(){
   const pw=$('f-webpass').value; if(pw)body.web_password=pw;
   const at=$('f-acttok').value; if(at)body.activation_token=at;
   try{
-    const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json','X-CQGW-Request':'1'},body:JSON.stringify(body)});
+    const r=await fetch(api('/api/config'),{method:'POST',headers:{'Content-Type':'application/json','X-CQGW-Request':'1'},body:JSON.stringify(body)});
     const d=await r.json();
     if(!r.ok||!d.ok){ msg.className='msg bad'; msg.textContent='保存失败：'+(d.error||r.status); return; }
     msg.className='msg ok'; msg.textContent=d.message+(d.changed&&d.changed.length?'（已变更：'+d.changed.join('、')+'）':'（无变化）');
     setTimeout(()=>{loadConfig();refresh();},1500);
   }catch(e){ msg.className='msg bad'; msg.textContent='保存失败：'+e; }
 }
+async function importInvite(){
+  const msg=$('inv-msg'); msg.className='msg'; msg.textContent='导入中…';
+  const v=$('f-invite').value.trim();
+  if(!v){ msg.className='msg bad'; msg.textContent='请先粘贴邀请链接或 .cqlan 内容'; return; }
+  const body=v.startsWith('cqlan://')?{link:v}:{invite:v};
+  try{
+    const r=await fetch(api('/api/import'),{method:'POST',headers:{'Content-Type':'application/json','X-CQGW-Request':'1'},body:JSON.stringify(body)});
+    const d=await r.json();
+    if(!r.ok||!d.ok){ msg.className='msg bad'; msg.textContent='导入失败：'+(d.error||r.status); return; }
+    msg.className='msg ok'; msg.textContent=d.message||'已导入';
+    $('f-invite').value='';
+    setTimeout(()=>{loadConfig();refresh();},1500);
+  }catch(e){ msg.className='msg bad'; msg.textContent='导入失败：'+e; }
+}
 async function action(url){
   try{
-    const r=await fetch(url,{method:'POST',headers:{'X-CQGW-Request':'1'}});
+    const r=await fetch(api(url),{method:'POST',headers:{'X-CQGW-Request':'1'}});
     const d=await r.json(); toast(d.message||(r.ok?'已执行':'失败'));
     setTimeout(refresh,1200);
   }catch(e){ toast('请求失败'); }

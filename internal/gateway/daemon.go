@@ -149,7 +149,7 @@ type Daemon struct {
 
 	webMu     sync.Mutex
 	webSrv    *http.Server
-	webCancel context.CancelFunc
+	webSock   string
 	webListen string
 
 	statusOnce sync.Once
@@ -369,11 +369,7 @@ func (d *Daemon) restartTunnel() {
 func (d *Daemon) shutdown() {
 	d.logs.add("shutting down")
 	d.stopTunnel(true)
-	d.webMu.Lock()
-	if d.webCancel != nil {
-		d.webCancel()
-	}
-	d.webMu.Unlock()
+	d.stopWeb()
 	_ = CleanupRules(d.effectiveIface())
 	if d.routeMgr != nil {
 		d.routeMgr.Cleanup()
@@ -1028,3 +1024,19 @@ func (d *Daemon) statusWriter() {
 
 // ValidateNewConfig checks candidate config without touching runtime state.
 func ValidateNewConfig(c *Config) error { return c.Validate() }
+
+// stopWeb shuts the status page server down and removes its unix socket (if any).
+func (d *Daemon) stopWeb() {
+	d.webMu.Lock()
+	defer d.webMu.Unlock()
+	if d.webSrv != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		_ = d.webSrv.Shutdown(ctx)
+		cancel()
+		d.webSrv = nil
+	}
+	if d.webSock != "" {
+		_ = os.Remove(d.webSock)
+		d.webSock = ""
+	}
+}

@@ -10,8 +10,11 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/cqiot/cqlan/internal/invite"
 )
 
 //go:embed web.html
@@ -254,16 +257,40 @@ func (d *Daemon) ensureWeb() {
 		_ = d.webSrv.Shutdown(ctx)
 		cancel()
 		d.webSrv = nil
+		if d.webSock != "" {
+			_ = os.Remove(d.webSock)
+			d.webSock = ""
+		}
 	}
-	ln, err := net.Listen("tcp", listen)
+	var (
+		ln      net.Listener
+		err     error
+		sock    string
+		display string
+	)
+	if strings.HasPrefix(listen, "unix:") {
+		sock = strings.TrimPrefix(listen, "unix:")
+		if err = os.MkdirAll(filepath.Dir(sock), 0o755); err == nil {
+			_ = os.Remove(sock)
+			ln, err = net.Listen("unix", sock)
+			if err == nil {
+				_ = os.Chmod(sock, 0o666)
+			}
+		}
+		display = "unix:" + sock
+	} else {
+		ln, err = net.Listen("tcp", listen)
+		display = "http://" + listen
+	}
 	if err != nil {
 		d.logs.add("status page listen " + listen + " failed: " + err.Error())
 		return
 	}
-	srv := &http.Server{Handler: d.webHandler(), ReadHeaderTimeout: 10 * time.Second}
-	d.webSrv = srv
+	d.webSrv = &http.Server{Handler: d.webHandler(), ReadHeaderTimeout: 10 * time.Second}
 	d.webListen = listen
-	d.logs.add("status page listening on http://" + listen)
+	d.webSock = sock
+	d.logs.add("status page listening on " + display)
+	srv := d.webSrv
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			d.logs.add("status page stopped: " + err.Error())
@@ -272,6 +299,9 @@ func (d *Daemon) ensureWeb() {
 }
 
 func (d *Daemon) webHandler() http.Handler {
+	d.mu.RLock()
+	prefix := d.cfg.Web.Prefix
+	d.mu.RUnlock()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" && r.URL.Path != "/index.html" {
@@ -339,7 +369,77 @@ func (d *Daemon) webHandler() http.Handler {
 		w.Header().Set("Content-Disposition", "attachment; filename=cqlan-gateway-diagnostics.json")
 		_ = json.NewEncoder(w).Encode(diag)
 	})
-	return d.authWrap(mux)
+	mux.HandleFunc("/api/import", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !checkCSRF(w, r) {
+			return
+		}
+		var req struct {
+			Link   string          `json:"link"`
+			Invite json.RawMessage `json:"invite"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "bad json: " + err.Error()})
+			return
+		}
+		var (
+			inv invite.Invite
+			err error
+		)
+		switch {
+		case strings.TrimSpace(req.Link) != "":
+			inv, err = invite.ParseLink(req.Link)
+		case len(req.Invite) > 0:
+			inv, err = invite.ParseJSON(req.Invite)
+		default:
+			err = errors.New("缺少邀请内容（粘贴 cqlan:// 链接或 .cqlan 内容）")
+		}
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "邀请无法识别：" + err.Error()})
+			return
+		}
+		c, _, err := ImportInvite(d.cfgPath, inv)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		msg := "已导入邀请：" + c.Name
+		if c.ActivationToken != "" {
+			msg += "（首次连接自动激活绑定）"
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": msg, "name": c.Name})
+		d.triggerReload()
+	})
+	var h http.Handler = d.authWrap(mux)
+	if prefix != "" {
+		h = prefixHandler(prefix, h)
+	}
+	return h
+}
+
+// prefixHandler mounts h under prefix (e.g. "/app/rawgrefnos" for the fnOS app
+// gateway), accepting both "/prefix" and "/prefix/..." request paths.
+func prefixHandler(prefix string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if p == prefix || p == prefix+"/" {
+			r2 := r.Clone(r.Context())
+			r2.URL.Path = "/"
+			next.ServeHTTP(w, r2)
+			return
+		}
+		if strings.HasPrefix(p, prefix+"/") {
+			r2 := r.Clone(r.Context())
+			r2.URL.Path = strings.TrimPrefix(p, prefix)
+			r2.URL.RawPath = ""
+			next.ServeHTTP(w, r2)
+			return
+		}
+		http.NotFound(w, r)
+	})
 }
 
 func checkCSRF(w http.ResponseWriter, r *http.Request) bool {

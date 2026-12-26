@@ -27,9 +27,12 @@ const (
 	DefaultWebListen  = "127.0.0.1:8099"
 )
 
-// WebConfig controls the local status/config page.
+// WebConfig controls the local status/config page. Listen may be a TCP
+// address ("127.0.0.1:8099") or a Unix socket ("unix:/path/app.sock", e.g. for
+// the fnOS/Synology app gateway). Prefix optionally mounts the UI under a path.
 type WebConfig struct {
 	Listen   string `json:"listen"`
+	Prefix   string `json:"prefix,omitempty"`
 	Password string `json:"password,omitempty"`
 }
 
@@ -197,8 +200,19 @@ func (c *Config) Validate() error {
 		errs = append(errs, "routes_url must be http(s)")
 	}
 	if c.Web.Listen != "" {
-		if _, _, err := net.SplitHostPort(c.Web.Listen); err != nil {
-			errs = append(errs, "web.listen must be host:port")
+		if strings.HasPrefix(c.Web.Listen, "unix:") {
+			if strings.TrimPrefix(c.Web.Listen, "unix:") == "" {
+				errs = append(errs, "web.listen unix socket path is empty")
+			}
+		} else if _, _, err := net.SplitHostPort(c.Web.Listen); err != nil {
+			errs = append(errs, "web.listen must be host:port or unix:/path")
+		}
+	}
+	if c.Web.Prefix != "" {
+		if !strings.HasPrefix(c.Web.Prefix, "/") {
+			errs = append(errs, "web.prefix must start with /")
+		} else {
+			c.Web.Prefix = strings.TrimRight(c.Web.Prefix, "/")
 		}
 	}
 	if len(errs) > 0 {
