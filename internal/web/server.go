@@ -3,30 +3,23 @@
 package web
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"html/template"
 	"io/fs"
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	qrcode "github.com/skip2/go-qrcode"
-
 	"github.com/cqiot/cqlan/internal/config"
-	"github.com/cqiot/cqlan/internal/invite"
 	"github.com/cqiot/cqlan/internal/state"
 	"github.com/cqiot/cqlan/internal/sub"
 )
@@ -96,8 +89,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/healthz", s.handleHealthz)
 	mux.HandleFunc("/sub/", s.handleSub)
 	mux.HandleFunc("/portal", s.handlePortal)
-	mux.HandleFunc("/portal/qr/", s.handleQR)
-	mux.HandleFunc("/portal/invite/", s.handleInviteDownload)
+	mux.HandleFunc("/portal/", s.handlePortalSub)
 	mux.HandleFunc("/api/routes/", s.handleRoutes)
 	mux.HandleFunc("/api/status", s.handleStatus)
 	s.mountAdmin(mux)
@@ -120,7 +112,8 @@ func (s *Server) Handler() http.Handler {
 // isPublicPath lists endpoints that are protected by their own tokens and may
 // be reached from the internet through the port mapping (18088 -> 8088).
 func isPublicPath(p string) bool {
-	return p == "/healthz" || strings.HasPrefix(p, "/sub/") || strings.HasPrefix(p, "/api/routes/") || strings.HasPrefix(p, "/downloads/")
+	return p == "/healthz" || p == "/portal" || strings.HasPrefix(p, "/portal/") || strings.HasPrefix(p, "/sub/") ||
+		strings.HasPrefix(p, "/api/routes/") || strings.HasPrefix(p, "/downloads/")
 }
 
 // isPrivateClient reports whether the request comes from loopback, LAN or VPN space.
@@ -220,288 +213,6 @@ func (s *Server) handleSub(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(body)
 	}
-}
-
-// Portal view models.
-
-type portalUser struct {
-	Name       string
-	Remark     string
-	Active     bool
-	Status     string
-	SubURL     string
-	InstallURL string
-	QRURL      string
-	Expires    string
-	Routes     []string
-	Hits       int64
-	LastSeen   string
-	Used       string
-	Quota      string
-	UUIDShort  string
-}
-
-type portalSite struct {
-	Name        string
-	Kind        string
-	KindLabel   string
-	TunnelIP    string
-	AllowLAN    bool
-	LANCIDRs    []string
-	Routes      []string
-	Disabled    bool
-	InviteLink  string
-	QRURL       string
-	DownloadURL string
-	RoutesToken string
-	RoutesURL   string
-	SyncCmd     string
-	KeyMissing  bool
-}
-
-type portalDownload struct {
-	Name string
-	Size string
-	URL  string
-}
-
-type portalQuickLink struct {
-	Name string
-	URL  string
-}
-
-type portalData struct {
-	Brand          string
-	BrandURL       string
-	BrandFAQ       string
-	PublicHost     string
-	PortalURL      string
-	Users          []portalUser
-	Sites          []portalSite
-	Downloads      []portalDownload
-	KaringLinks    []portalDownload
-	ServerRoutes   []string
-	Rev            int64
-	Version        string
-	GeneratedAt    string
-	SubPathExample string
-	PublicAccess   bool
-	QuickLinks     []portalQuickLink
-}
-
-// Version is stamped by the CLI (overridable at build time).
-var Version = "dev"
-
-func (s *Server) buildPortalData(cfg *config.Config) portalData {
-	base := strings.TrimRight(cfg.PortalURL, "/")
-	if base == "" {
-		base = "http://" + cfg.Portal.Listen
-	}
-	d := portalData{
-		Brand:        cfg.Branding.Name,
-		BrandURL:     cfg.Branding.URL,
-		BrandFAQ:     cfg.Branding.FAQ,
-		PublicHost:   cfg.PublicHost,
-		PortalURL:    base,
-		ServerRoutes: cfg.ServerRoutes(),
-		Rev:          s.st.Rev(),
-		Version:      Version,
-		GeneratedAt:  time.Now().Format("2006-01-02 15:04"),
-		PublicAccess: cfg.Portal.PasswordSHA256 != "",
-	}
-	for _, l := range cfg.Portal.QuickLinks {
-		d.QuickLinks = append(d.QuickLinks, portalQuickLink{Name: l.Name, URL: l.URL})
-	}
-	for _, u := range cfg.Users {
-		pu := portalUser{
-			Name:       u.Name,
-			Remark:     u.Remark,
-			Active:     true,
-			Status:     "正常",
-			SubURL:     sub.SubscriptionURL(base, u.Token),
-			InstallURL: sub.InstallURL(base, cfg, u),
-			QRURL:      "/portal/qr/" + url.PathEscape(u.Name) + ".png?kind=install",
-			Expires:    sub.ExpiresText(u),
-			Routes:     cfg.EffectiveUserRoutes(u),
-		}
-		if ok, why := config.UserActive(u, time.Now()); !ok {
-			pu.Active = false
-			pu.Status = map[string]string{"disabled": "已停用", "expired": "已过期"}[why]
-			if pu.Status == "" {
-				pu.Status = "不可用"
-			}
-		}
-		st := s.st.Stat(u.Name)
-		pu.Hits = st.Hits
-		pu.LastSeen = st.LastSeen
-		pu.Used = sub.FormatBytes(st.UploadBytes)
-		if u.QuotaBytes > 0 {
-			pu.Quota = sub.FormatBytes(u.QuotaBytes)
-		} else {
-			pu.Quota = "不限"
-		}
-		if len(u.UUID) >= 8 {
-			pu.UUIDShort = u.UUID[:8] + "…"
-		}
-		d.Users = append(d.Users, pu)
-	}
-	sort.SliceStable(d.Users, func(i, j int) bool { return d.Users[i].Name < d.Users[j].Name })
-	for _, site := range cfg.Sites {
-		ps := portalSite{
-			Name:        site.Name,
-			Kind:        site.Kind,
-			TunnelIP:    site.TunnelIP,
-			AllowLAN:    site.AllowLAN,
-			LANCIDRs:    site.LANCIDRs,
-			Routes:      cfg.EffectiveSiteRoutes(site),
-			Disabled:    site.Disabled,
-			RoutesToken: s.st.SiteToken(site.Name),
-		}
-		if site.Kind == "windows" {
-			ps.KindLabel = "网关客户端 · Windows"
-		} else {
-			ps.KindLabel = "网关客户端"
-		}
-		if _, err := os.Stat(site.KeyFile); err != nil {
-			ps.KeyMissing = true
-		} else if key, err := os.ReadFile(site.KeyFile); err == nil {
-			inv := invite.FromSite(cfg, site, strings.TrimSpace(string(key)))
-			if link, err := inv.Link(); err == nil {
-				ps.InviteLink = link
-				ps.QRURL = "/portal/qr/" + url.PathEscape(site.Name) + ".png?kind=invite"
-			}
-			ps.DownloadURL = "/portal/invite/" + url.PathEscape(site.Name) + ".cqlan"
-		}
-		if ps.RoutesToken != "" {
-			ps.RoutesURL = base + "/api/routes/" + ps.RoutesToken
-			ps.SyncCmd = fmt.Sprintf("cqlan-route-sync.sh --server %s --token %s --iface rawgre0 --src %s", base, ps.RoutesToken, site.TunnelIP)
-		}
-		d.Sites = append(d.Sites, ps)
-	}
-	sort.SliceStable(d.Sites, func(i, j int) bool { return d.Sites[i].Name < d.Sites[j].Name })
-
-	// Local downloads directory listing (Karing APK, Windows client zip/exe...).
-	if cfg.Portal.DownloadsDir != "" {
-		entries, err := os.ReadDir(cfg.Portal.DownloadsDir)
-		if err == nil {
-			for _, e := range entries {
-				if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-					continue
-				}
-				fi, err := e.Info()
-				if err != nil {
-					continue
-				}
-				d.Downloads = append(d.Downloads, portalDownload{
-					Name: e.Name(),
-					Size: humanSize(fi.Size()),
-					URL:  "/downloads/" + url.PathEscape(e.Name()),
-				})
-			}
-			sort.SliceStable(d.Downloads, func(i, j int) bool { return d.Downloads[i].Name < d.Downloads[j].Name })
-		}
-	}
-	d.KaringLinks = []portalDownload{
-		{Name: "Karing · Android APK", URL: "https://github.com/KaringX/karing/releases/latest"},
-		{Name: "Karing · Windows / macOS / Linux", URL: "https://github.com/KaringX/karing/releases/latest"},
-	}
-	return d
-}
-
-func humanSize(n int64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := int64(unit), 0
-	for v := n / unit; v >= unit; v /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
-}
-
-func (s *Server) handlePortal(w http.ResponseWriter, r *http.Request) {
-	cfg := s.current()
-	data := s.buildPortalData(cfg)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	var buf bytes.Buffer
-	if err := portalTmpl.Execute(&buf, data); err != nil {
-		log.Printf("portal template: %v", err)
-		http.Error(w, "template error", http.StatusInternalServerError)
-		return
-	}
-	_, _ = w.Write(buf.Bytes())
-}
-
-func (s *Server) handleQR(w http.ResponseWriter, r *http.Request) {
-	name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/portal/qr/"), ".png")
-	name, _ = url.PathUnescape(name)
-	kind := r.URL.Query().Get("kind")
-	if kind == "" {
-		kind = "install"
-	}
-	cfg := s.current()
-	base := strings.TrimRight(cfg.PortalURL, "/")
-	if base == "" {
-		base = "http://" + cfg.Portal.Listen
-	}
-	var content string
-	switch kind {
-	case "sub":
-		if u := cfg.UserByName(name); u != nil {
-			content = sub.SubscriptionURL(base, u.Token)
-		}
-	case "install":
-		if u := cfg.UserByName(name); u != nil {
-			content = sub.InstallURL(base, cfg, *u)
-		}
-	case "invite":
-		if site := cfg.SiteByName(name); site != nil {
-			if key, err := os.ReadFile(site.KeyFile); err == nil {
-				inv := invite.FromSite(cfg, *site, strings.TrimSpace(string(key)))
-				content, _ = inv.Link()
-			}
-		}
-	}
-	if content == "" {
-		http.NotFound(w, r)
-		return
-	}
-	png, err := qrcode.Encode(content, qrcode.Medium, 512)
-	if err != nil {
-		http.Error(w, "qr error", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "image/png")
-	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(png)
-}
-
-func (s *Server) handleInviteDownload(w http.ResponseWriter, r *http.Request) {
-	name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/portal/invite/"), ".cqlan")
-	name, _ = url.PathUnescape(name)
-	cfg := s.current()
-	site := cfg.SiteByName(name)
-	if site == nil || site.Disabled {
-		http.NotFound(w, r)
-		return
-	}
-	key, err := os.ReadFile(site.KeyFile)
-	if err != nil {
-		http.Error(w, "key unavailable", http.StatusInternalServerError)
-		return
-	}
-	inv := invite.FromSite(cfg, *site, strings.TrimSpace(string(key)))
-	b, err := inv.MarshalJSONIndent()
-	if err != nil {
-		http.Error(w, "invite error", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+".cqlan"))
-	_, _ = w.Write(append(b, '\n'))
 }
 
 func (s *Server) handleRoutes(w http.ResponseWriter, r *http.Request) {

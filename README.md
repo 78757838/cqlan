@@ -45,7 +45,7 @@ cqlan apply --write --reload         # 写入 rawgre/sing-box 配置并平滑重
 ```
 
 - 订阅：`GET /sub/<token>`（sing-box JSON，Karing 直接导入；响应头 `isp-name` / `isp-url` / `Subscription-Userinfo`）
-- 门户：`GET /portal`（各用户订阅链接、一键导入二维码、站点 `.cqlan` 邀请下载、快捷入口、站点路由同步命令）；可经路由器端口映射 + 动态域名公网访问，公网访问 `/portal*` 自动要求 Basic 认证（`cqlan portal set-password`），内网/VPN 免登录
+- 门户 `GET /portal`：公开的**客户端下载与接入指引页**（Karing 各平台下载 / 本站安装包 / 三步接入流程，不含任何连接信息或密钥）；内网/VPN 访问时额外显示快捷入口。连接信息统一在登录后的 `/admin` 管理后台生成与下载。
 - 路由同步：`GET /api/routes/<site-token>`；站点侧脚本 `scripts/cqlan-route-sync.sh`（OpenWrt / NAS / Debian 通用 POSIX sh，按 rev 增量增删路由）
 - 管理后台：`/admin`（用户/站点增删、禁用、轮换凭证、生成邀请与二维码；变更自动同步到 sing-box/rawgre 并重启）
 - 准入加固：VLESS 服务端目的地址白名单（默认仅内网网段，`vless.allow_internet` 可关）；rawgre 校验内层源地址属于该 peer 隧道 IP/LAN；禁用/轮换用户立即生效

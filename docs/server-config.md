@@ -110,7 +110,8 @@ portal:
     - {name: "群晖 NAS", url: "https://192.168.9.100:5001"}
 ```
 
-- `/admin` 网页管理后台：管理员用门户口令登录（会话 Cookie，12 小时），支持用户增删/禁用/轮换/删除、站点增删/LAN 修改/邀请与二维码/路由 token 轮换；写操作带 CSRF 校验，成功后自动 `apply` 并重启对应服务。`/admin` 不受内网来源限制（任何来源都必须登录）。
+- `/portal` 门户是对外公开的**客户端下载与接入指引页**（不显示任何订阅/二维码/邀请等连接信息）；`/api/status` 对非内网来源仍要求 Basic 认证。
+- `/admin` 网页管理后台：管理员用门户口令登录（会话 Cookie，12 小时），支持个人客户端（Karing）与网关客户端（路由器/NAS/飞牛/Windows）的增删/禁用/轮换/删除、邀请与二维码生成、路由 token 轮换；写操作带 CSRF 校验，成功后自动 `apply` 并重启对应服务。`/admin` 不受内网来源限制（任何来源都必须登录）。
 - `cqlan serve` 为常驻进程，提供 `/sub/*`、`/portal`、`/api/*`、`/admin`。默认监听 `0.0.0.0:8088`；如经路由器端口映射暴露到公网（如 `198712161.xyz:18088 -> 88.61:8088`），
   `/portal*`、`/api/status` 对非内网来源强制要求 HTTP Basic 认证（`portal.username` + `portal.password_sha256`，用 `cqlan portal set-password` 设置）；
   未设置口令时公网只能访问 `/sub/<token>`、`/api/routes/<site-token>`、`/healthz`、`/downloads/*`。

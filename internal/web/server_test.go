@@ -212,61 +212,39 @@ func TestRoutesAPI(t *testing.T) {
 
 func TestPortal(t *testing.T) {
 	e := newTestEnv(t)
-	resp, b := get(t, e.srv.URL+"/portal", nil)
-	if resp.StatusCode != 200 {
-		t.Fatalf("portal status = %d", resp.StatusCode)
+	e.cfg.Portal.QuickLinks = []config.PortalLink{{Name: "NAS 快捷入口", URL: "https://192.168.9.100:5001"}}
+	h := e.web.Handler()
+
+	// Public (internet) view: downloads + guide only, no client data or internal shortcuts.
+	rec := reqWithAddr(t, h, "GET", "/portal", "8.8.8.8:40000", nil, "", "")
+	if rec.Code != 200 {
+		t.Fatalf("public portal = %d", rec.Code)
 	}
-	html := string(b)
-	for _, want := range []string{"CQ-LAN 校园", "alice", "home", "win-zhang", "karing://install-config", "/sub/tok-alice-0123456789abcdef", "已过期", "已停用", "门户地址", "cqlan-route-sync.sh --server http://portal.example.com:8088"} {
+	html := rec.Body.String()
+	for _, want := range []string{"CQ-LAN 校园", "下载客户端", "接入流程", "Karing", "管理员登录", "/admin"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("portal missing %q", want)
 		}
 	}
-	if strings.Contains(html, strings.Repeat("a1", 32)) || strings.Contains(html, strings.Repeat("b2", 32)) {
-		t.Fatal("portal must never expose site PSK")
+	for _, secret := range []string{"alice", "bob", "carol", "tok-alice", "karing://install-config", "/sub/", "home", "win-zhang",
+		e.keys["home"], e.keys["win-zhang"], "NAS 快捷入口", "192.168.9.100"} {
+		if strings.Contains(html, secret) {
+			t.Errorf("public portal must not contain %q", secret)
+		}
 	}
-	// QR install for alice
-	resp, body := get(t, e.srv.URL+"/portal/qr/alice.png?kind=install", nil)
-	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/png" || len(body) < 100 {
-		t.Fatalf("qr install: %d %q %d bytes", resp.StatusCode, resp.Header.Get("Content-Type"), len(body))
-	}
-	// QR invite for site
-	resp, body = get(t, e.srv.URL+"/portal/qr/home.png?kind=invite", nil)
-	if resp.StatusCode != 200 || len(body) < 100 {
-		t.Fatalf("qr invite: %d", resp.StatusCode)
-	}
-	// qr unknown
-	resp, _ = get(t, e.srv.URL+"/portal/qr/nobody.png", nil)
-	if resp.StatusCode != 404 {
-		t.Fatalf("qr unknown status = %d", resp.StatusCode)
-	}
-}
 
-func TestInviteDownload(t *testing.T) {
-	e := newTestEnv(t)
-	resp, b := get(t, e.srv.URL+"/portal/invite/home.cqlan", nil)
-	if resp.StatusCode != 200 {
-		t.Fatalf("invite status = %d", resp.StatusCode)
+	// LAN view additionally shows quick links.
+	rec = reqWithAddr(t, h, "GET", "/portal", "192.168.88.50:40000", nil, "", "")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "NAS 快捷入口") || !strings.Contains(rec.Body.String(), "内网快捷入口") {
+		t.Fatalf("LAN portal should show quick links (status %d)", rec.Code)
 	}
-	if cd := resp.Header.Get("Content-Disposition"); !strings.Contains(cd, "home.cqlan") {
-		t.Fatalf("content-disposition = %q", cd)
-	}
-	var inv struct {
-		Schema   string   `json:"schema"`
-		Name     string   `json:"name"`
-		Key      string   `json:"key"`
-		TunnelIP string   `json:"tunnel_ip"`
-		AllowLAN bool     `json:"allow_lan"`
-		Routes   []string `json:"routes"`
-	}
-	if err := json.Unmarshal(b, &inv); err != nil {
-		t.Fatalf("invite not json: %v", err)
-	}
-	if inv.Schema != "cqlan/invite/v1" || inv.Name != "home" || inv.Key != e.keys["home"] || inv.TunnelIP != "100.100.100.10/24" || !inv.AllowLAN {
-		t.Fatalf("unexpected invite: %+v", inv)
-	}
-	if len(inv.Routes) == 0 {
-		t.Fatal("routes empty")
+
+	// Legacy sensitive portal endpoints are gone.
+	for _, path := range []string{"/portal/qr/alice.png?kind=install", "/portal/qr/home.png?kind=invite", "/portal/invite/home.cqlan"} {
+		rec = reqWithAddr(t, h, "GET", path, "192.168.88.50:40000", nil, "", "")
+		if rec.Code != 404 {
+			t.Errorf("%s = %d, want 404", path, rec.Code)
+		}
 	}
 }
 
@@ -323,12 +301,12 @@ func TestPublicAccessGuard(t *testing.T) {
 	pub := "8.8.8.8:40000"
 	priv := "192.168.88.50:40000"
 
-	// Without a portal password: LAN is open, public portal is forbidden, token endpoints stay public.
+	// Without a password: portal is a public download page; token endpoints stay public; status API is LAN/VPN only.
 	if rec := reqWithAddr(t, h, "GET", "/portal", priv, nil, "", ""); rec.Code != 200 {
 		t.Fatalf("private portal = %d", rec.Code)
 	}
-	if rec := reqWithAddr(t, h, "GET", "/portal", pub, nil, "", ""); rec.Code != 403 {
-		t.Fatalf("public portal without password = %d, want 403", rec.Code)
+	if rec := reqWithAddr(t, h, "GET", "/portal", pub, nil, "", ""); rec.Code != 200 {
+		t.Fatalf("public portal = %d, want 200", rec.Code)
 	}
 	if rec := reqWithAddr(t, h, "GET", "/sub/tok-alice-0123456789abcdef", pub, nil, "", ""); rec.Code != 200 {
 		t.Fatalf("public sub = %d, want 200", rec.Code)
@@ -340,26 +318,29 @@ func TestPublicAccessGuard(t *testing.T) {
 	if rec := reqWithAddr(t, h, "GET", "/api/status", pub, nil, "", ""); rec.Code != 403 {
 		t.Fatalf("public status without password = %d, want 403", rec.Code)
 	}
+	if rec := reqWithAddr(t, h, "GET", "/api/status", priv, nil, "", ""); rec.Code != 200 {
+		t.Fatalf("private status = %d, want 200", rec.Code)
+	}
 	if rec := reqWithAddr(t, h, "GET", "/healthz", pub, nil, "", ""); rec.Code != 200 {
 		t.Fatalf("public healthz = %d", rec.Code)
 	}
 
-	// With a password: public requests need valid Basic auth, LAN stays open.
+	// With a password: public /api/status needs valid Basic auth; LAN stays open; portal remains public.
 	e.cfg.Portal.Username = "admin"
 	e.cfg.Portal.PasswordSHA256 = config.HashPassword("s3cret-pass")
-	if rec := reqWithAddr(t, h, "GET", "/portal", pub, nil, "", ""); rec.Code != 401 || rec.Header().Get("WWW-Authenticate") == "" {
-		t.Fatalf("public portal without auth = %d", rec.Code)
+	if rec := reqWithAddr(t, h, "GET", "/portal", pub, nil, "", ""); rec.Code != 200 {
+		t.Fatalf("public portal with password set = %d, want 200", rec.Code)
 	}
-	if rec := reqWithAddr(t, h, "GET", "/portal", pub, nil, "admin", "wrong-pass"); rec.Code != 401 {
+	if rec := reqWithAddr(t, h, "GET", "/api/status", pub, nil, "", ""); rec.Code != 401 || rec.Header().Get("WWW-Authenticate") == "" {
+		t.Fatalf("public status without auth = %d", rec.Code)
+	}
+	if rec := reqWithAddr(t, h, "GET", "/api/status", pub, nil, "admin", "wrong-pass"); rec.Code != 401 {
 		t.Fatalf("wrong password = %d", rec.Code)
 	}
-	if rec := reqWithAddr(t, h, "GET", "/portal", pub, nil, "admin", "s3cret-pass"); rec.Code != 200 {
+	if rec := reqWithAddr(t, h, "GET", "/api/status", pub, nil, "admin", "s3cret-pass"); rec.Code != 200 {
 		t.Fatalf("correct password = %d", rec.Code)
 	}
-	if rec := reqWithAddr(t, h, "GET", "/api/status", pub, nil, "admin", "s3cret-pass"); rec.Code != 200 {
-		t.Fatalf("public status with auth = %d", rec.Code)
-	}
-	if rec := reqWithAddr(t, h, "GET", "/portal", priv, nil, "", ""); rec.Code != 200 {
-		t.Fatalf("private portal with password set = %d", rec.Code)
+	if rec := reqWithAddr(t, h, "GET", "/api/status", priv, nil, "", ""); rec.Code != 200 {
+		t.Fatalf("private status with password set = %d", rec.Code)
 	}
 }

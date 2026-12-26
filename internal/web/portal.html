@@ -3,140 +3,88 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Brand}} · 一键接入</title>
+<title>{{.Brand}} · 客户端下载与接入</title>
 <style>
   :root{
     --bg:#f4f6fb; --card:#ffffff; --text:#1c2330; --muted:#6b7484; --line:#e6e9f0;
-    --brand:#1a6dff; --brand2:#0fb8a0; --ok:#0f9d58; --warn:#c77700; --bad:#d93025;
+    --brand:#1a6dff; --brand2:#0fb8a0; --ok:#0f9d58;
     --radius:16px; --shadow:0 6px 24px rgba(24,39,75,.07), 0 1px 3px rgba(24,39,75,.05);
   }
   *{box-sizing:border-box}
-  html{-webkit-text-size-adjust:100%}
   body{margin:0;background:var(--bg);color:var(--text);overflow-x:hidden;
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
     font-size:15px;line-height:1.6}
   a{color:var(--brand);text-decoration:none}
   .wrap{max-width:1040px;margin:0 auto;padding:28px 18px 56px}
 
-  header.top{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;margin-bottom:26px}
+  header.top{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;margin-bottom:24px}
   .brand{display:flex;align-items:center;gap:14px;min-width:0}
-  .logo{width:46px;height:46px;border-radius:14px;flex:none;
-    background:linear-gradient(135deg,var(--brand),var(--brand2));
+  .logo{width:46px;height:46px;border-radius:14px;flex:none;background:linear-gradient(135deg,var(--brand),var(--brand2));
     display:grid;place-items:center;color:#fff;font-weight:800;font-size:19px;letter-spacing:.5px;
     box-shadow:0 6px 16px rgba(26,109,255,.28)}
-  .brand h1{margin:0;font-size:22px;line-height:1.25;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .brand h1{margin:0;font-size:22px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .brand p{margin:2px 0 0;color:var(--muted);font-size:13px}
-  .top-meta{display:flex;flex-direction:column;align-items:flex-end;gap:4px;color:var(--muted);font-size:12.5px;line-height:1.5}
-  .top-meta .pills{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-  .top-meta .meta{white-space:nowrap}
+  .top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;white-space:nowrap;
     background:#e8f7f4;color:#087f6d;font-size:12px;font-weight:600}
   .pill i{width:7px;height:7px;border-radius:50%;background:#0fb8a0;display:inline-block}
 
-  .hero{background:linear-gradient(135deg,rgba(26,109,255,.08),rgba(15,184,160,.08));
-    border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-bottom:26px}
-  .hero b{font-size:15.5px}
-  .hero p{margin:4px 0 0;color:var(--muted);font-size:13.5px}
-  .hero .addr{display:inline-flex;align-items:center;gap:8px;margin-top:10px;background:#fff;border:1px solid var(--line);
-    border-radius:10px;padding:5px 8px 5px 12px;font-size:12.5px;color:#3c4658;max-width:100%}
-  .hero .addr span{flex:none}
-  .hero .addr code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
-  .hero .addr button{border:1px solid var(--line);background:#f8f9fc;border-radius:7px;padding:3px 8px;font-size:12px;cursor:pointer;color:var(--text)}
-  .hero .addr button:hover{border-color:#cfd6e4}
+  .btn{appearance:none;border:1px solid var(--line);background:#fff;color:var(--text);padding:8px 13px;border-radius:10px;
+    font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:.15s;
+    text-decoration:none;line-height:1.3;white-space:nowrap}
+  .btn:hover{border-color:#cfd6e4;transform:translateY(-1px)}
+  .btn.primary{background:linear-gradient(135deg,var(--brand),#2f8bff);border-color:transparent;color:#fff;
+    box-shadow:0 5px 14px rgba(26,109,255,.28)}
+  .btn.primary:hover{filter:brightness(1.04)}
+  .btn.ghost{background:#f8f9fc}
+
+  .hero{background:linear-gradient(135deg,rgba(26,109,255,.09),rgba(15,184,160,.09));
+    border:1px solid var(--line);border-radius:var(--radius);padding:24px 24px 22px;margin-bottom:26px}
+  .hero h2{margin:0 0 6px;font-size:22px;letter-spacing:.2px}
+  .hero p{margin:0;color:#4c586c;font-size:14px;max-width:760px}
+  .hero .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+
+  h2.sec{font-size:16px;margin:30px 0 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  h2.sec .bar{width:4px;height:17px;border-radius:3px;background:linear-gradient(180deg,var(--brand),var(--brand2));flex:none}
+  h2.sec small{font-weight:400;color:var(--muted);font-size:12.5px}
+
+  .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+  .step{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 15px;box-shadow:var(--shadow);min-width:0}
+  .step .n{width:24px;height:24px;border-radius:50%;background:#e8efff;color:#1a55c9;font-weight:700;font-size:12.5px;
+    display:grid;place-items:center;margin-bottom:8px}
+  .step b{font-size:14px;display:block}
+  .step p{margin:3px 0 0;color:var(--muted);font-size:12.5px;line-height:1.65}
+  .step a{font-weight:600}
+
+  .grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+  @media (max-width:560px){.grid{grid-template-columns:1fr}.wrap{padding:18px 12px 44px}.brand h1{font-size:19px}.hero{padding:18px}}
+  .grid>*{min-width:0}
+
+  .downloads{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+  .dl{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff;border:1px solid var(--line);
+    border-radius:12px;padding:12px 14px;font-size:13.5px;color:var(--text);min-width:0;transition:.15s}
+  .dl:hover{border-color:#bfd0f5;transform:translateY(-1px);box-shadow:var(--shadow)}
+  .dl>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .dl b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dl small{display:block;color:var(--muted);font-size:12px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dl>span:last-child{flex:none;color:var(--brand);font-weight:700;white-space:nowrap}
+
+  .note{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;font-size:13.5px;color:#4c586c;line-height:1.75;box-shadow:var(--shadow)}
+  .note b{color:var(--text)}
+  .note .btn{margin-top:10px}
+  .tag{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;background:#eef2f9;color:#485468;margin-left:4px}
+  .tag.personal{background:#f3ecff;color:#6b3fd4}
+  .tag.gw{background:#e8f7f4;color:#087f6d}
+  .empty{border:1px dashed #cbd3e1;border-radius:12px;padding:14px;color:var(--muted);font-size:13px;background:#fafbfe;margin-top:10px}
 
   .quick{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:12px}
   .quick a{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fff;border:1px solid var(--line);
     border-radius:12px;padding:11px 13px;font-size:13.5px;font-weight:600;color:var(--text);transition:.15s}
   .quick a:hover{border-color:#bfd0f5;transform:translateY(-1px);box-shadow:var(--shadow)}
   .quick a span{color:var(--brand);font-weight:700}
-  .syncbox{margin-top:6px;display:flex;gap:8px;align-items:center;background:#f8f9fc;border:1px solid var(--line);border-radius:10px;padding:6px 8px 6px 10px}
-  .syncbox code{flex:1;font-size:11.5px;color:#3c4658;word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-
-  h2.sec{font-size:16px;margin:30px 0 12px;display:flex;align-items:center;gap:10px}
-  h2.sec .bar{width:4px;height:17px;border-radius:3px;background:linear-gradient(180deg,var(--brand),var(--brand2))}
-  h2.sec small{font-weight:400;color:var(--muted);font-size:12.5px}
-
-  .grid{display:grid;gap:16px}
-  .grid.two{grid-template-columns:repeat(auto-fill,minmax(420px,1fr))}
-  @media (max-width:560px){
-    .grid.two{grid-template-columns:1fr}
-    .wrap{padding:18px 12px 44px}
-    .brand h1{font-size:19px}
-    header.top{margin-bottom:18px}
-    .top-meta{align-items:flex-start;flex-direction:row;flex-wrap:wrap;gap:6px;width:100%}
-    .top-meta .pills{justify-content:flex-start}
-    .top-meta .meta{width:100%}
-    .hero .addr{display:flex;max-width:100%}
-    .hero .addr code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-    .grid.two>*{min-width:0}
-    .qrrow{align-items:flex-start}
-    .qr{width:104px;height:104px}
-  }
-
-  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
-    box-shadow:var(--shadow);padding:18px 18px 16px;position:relative;min-width:0}
-  .card-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-  .card-head .name{font-weight:700;font-size:16px}
-  .tag{font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;background:#eef2f9;color:#485468}
-  .tag.ok{background:#e7f6ee;color:var(--ok)}
-  .tag.off{background:#fdecea;color:var(--bad)}
-  .tag.lan{background:#e8f7f4;color:#087f6d}
-  .tag.win{background:#e8efff;color:#1a55c9}
-  .sub{color:var(--muted);font-size:12.5px}
-
-  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-  .copybox{flex:1;min-width:180px;display:flex;align-items:center;gap:8px;border:1px solid var(--line);
-    background:#f8f9fc;border-radius:10px;padding:7px 10px;font-size:12.5px;color:#3c4658;overflow:hidden}
-  .copybox code{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;flex:1;min-width:0}
-  .btn{appearance:none;border:1px solid var(--line);background:#fff;color:var(--text);
-    padding:8px 13px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;
-    display:inline-flex;align-items:center;gap:6px;transition:.15s;white-space:nowrap;line-height:1.3}
-  .btn:hover{border-color:#cfd6e4;transform:translateY(-1px)}
-  .btn.primary{background:linear-gradient(135deg,var(--brand),#2f8bff);border-color:transparent;color:#fff;
-    box-shadow:0 5px 14px rgba(26,109,255,.28)}
-  .btn.primary:hover{filter:brightness(1.04)}
-  .btn.ghost{background:#f8f9fc}
-  .btn.small{padding:6px 10px;font-size:12.5px}
-
-  .qrrow{display:flex;gap:16px;align-items:center;margin-top:14px}
-  .qrrow>div{min-width:0}
-  .qr{width:118px;height:118px;border-radius:12px;border:1px solid var(--line);background:#fff;padding:6px;flex:none;cursor:zoom-in}
-  .qr-note{font-size:12.5px;color:var(--muted)}
-  .qr-note b{color:var(--text);font-weight:600}
-  .kv{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:12.5px;color:var(--muted);margin-top:12px}
-  .kv b{color:var(--text);font-weight:600}
-  .chips{display:flex;gap:6px;flex-wrap:wrap}
-  .chip{font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-    background:#f2f4f9;border:1px solid #e6e9f0;border-radius:7px;padding:1px 7px;color:#3c4658}
-  details{margin-top:10px}
-  details summary{cursor:pointer;color:var(--brand);font-size:12.5px;user-select:none}
-  .invite-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-  .empty{border:1px dashed #cbd3e1;border-radius:var(--radius);padding:22px;text-align:center;color:var(--muted);font-size:13.5px}
-
-  .downloads{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
-  .dl{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fff;border:1px solid var(--line);
-    border-radius:12px;padding:10px 12px;font-size:13px;color:var(--text);min-width:0}
-  .dl>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .dl>span:last-child{flex:none;white-space:nowrap;color:var(--brand);font-weight:600}
-  .dl small{color:var(--muted);display:block;font-size:11.5px}
-
-  .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:12px}
-  .step{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
-  .step .n{width:22px;height:22px;border-radius:50%;background:#e8efff;color:#1a55c9;font-weight:700;font-size:12px;display:grid;place-items:center;margin-bottom:6px}
-  .step b{font-size:13.5px}
-  .step p{margin:2px 0 0;color:var(--muted);font-size:12.5px}
 
   footer{margin-top:34px;color:#8a93a3;font-size:12px;text-align:center;line-height:1.8}
   footer a{color:#5b6b85}
-
-  #toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);opacity:0;
-    background:#1c2330;color:#fff;padding:9px 16px;border-radius:999px;font-size:13px;transition:.2s;pointer-events:none;z-index:50}
-  #toast.show{opacity:.95;transform:translateX(-50%) translateY(0)}
-  #modal{position:fixed;inset:0;background:rgba(15,22,35,.55);display:none;align-items:center;justify-content:center;z-index:60;padding:20px}
-  #modal.show{display:flex}
-  #modal .inner{background:#fff;border-radius:18px;padding:16px;max-width:min(92vw,420px);width:100%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.3)}
-  #modal img{width:100%;max-width:360px;image-rendering:pixelated;display:block;margin:0 auto;border-radius:10px}
-  #modal p{font-size:12.5px;color:var(--muted);margin:10px 0 4px;word-break:break-all}
 </style>
 </head>
 <body>
@@ -147,172 +95,102 @@
       <div class="logo">CQ</div>
       <div>
         <h1>{{.Brand}}</h1>
-        <p>一键接入内网 · 无需公网 IP</p>
+        <p>客户端下载与接入指引</p>
       </div>
     </div>
-    <div class="top-meta">
-      <div class="pills">
-        <span class="pill"><i></i>服务在线</span>
-        {{if .PublicAccess}}<span class="pill" style="background:#e8efff;color:#1a55c9"><i style="background:#1a6dff"></i>外网可登录</span>{{end}}
-      </div>
-      <div class="meta">路由版本 r{{.Rev}} · v{{.Version}}</div>
+    <div class="top-actions">
+      <span class="pill"><i></i>服务在线</span>
+      <a class="btn primary" href="{{.AdminURL}}">管理员登录</a>
     </div>
   </header>
 
   <div class="hero">
-    <b>手机 / 电脑安装 Karing，扫码一次完成接入</b>
-    <p>接入后可直接访问家庭、学校机房与各站点内网；只有内网流量走隧道，普通上网仍走本地网络，速度不受影响。</p>
-    <div class="addr">
-      <span>门户地址</span><code id="portal-url">{{.PortalURL}}</code>
-      <button type="button" onclick="copyText(document.getElementById('portal-url').textContent, this)">复制</button>
+    <h2>下载客户端，三步接入内网</h2>
+    <p>手机、电脑装 <b>Karing</b> 作为个人客户端访问内网；路由器、NAS、飞牛或 Windows 电脑可作<b>网关客户端</b>，把所在局域网共享给所有客户端。连接信息由管理员在管理后台添加客户端后生成。</p>
+    <div class="actions">
+      <a class="btn primary" href="#downloads">↓ 下载客户端</a>
+      <a class="btn ghost" href="{{.AdminURL}}">打开管理后台</a>
     </div>
   </div>
 
-  {{if .QuickLinks}}
-  <h2 class="sec"><span class="bar"></span>快捷入口 <small>接入后可直接打开（仅内网 / 隧道内可达）</small></h2>
+  <h2 class="sec"><span class="bar"></span>接入流程 <small>先下载客户端，再由管理员生成连接信息，最后导入客户端</small></h2>
+  <div class="steps">
+    <div class="step">
+      <div class="n">1</div>
+      <b>下载并安装客户端</b>
+      <p>手机 / 电脑：安装 Karing；路由器 / NAS / 飞牛 / Windows 网关：使用管理员提供的 CQ-LAN 网关客户端安装包。</p>
+    </div>
+    <div class="step">
+      <div class="n">2</div>
+      <b>管理员在后台添加客户端</b>
+      <p>管理员登录 <a href="{{.AdminURL}}">管理后台</a> 添加「个人客户端」生成订阅链接 / 二维码，或添加「网关客户端」生成邀请文件 <code>.cqlan</code>。</p>
+    </div>
+    <div class="step">
+      <div class="n">3</div>
+      <b>把连接信息导入客户端</b>
+      <p>个人客户端：Karing 扫二维码或导入订阅链接；网关客户端：导入 <code>.cqlan</code> 邀请（或扫邀请二维码）。完成后即可访问内网。</p>
+    </div>
+  </div>
+
+  <h2 class="sec" id="downloads"><span class="bar"></span>下载客户端 <small>按设备选择对应客户端</small></h2>
+
+  <h3 style="font-size:14px;margin:14px 0 8px;display:flex;align-items:center;gap:8px">个人客户端 · Karing <span class="tag personal">手机 / 平板 / 电脑</span></h3>
+  <div class="downloads">
+    {{range .KaringLinks}}
+    <a class="dl" href="{{.URL}}" target="_blank" rel="noreferrer">
+      <span><b>{{.Name}}</b><small>{{.Note}} · 官方发布页（GPL-3.0）</small></span>
+      <span>前往 →</span>
+    </a>
+    {{end}}
+  </div>
+
+  {{if .LocalFiles}}
+  <h3 style="font-size:14px;margin:20px 0 8px;display:flex;align-items:center;gap:8px">本站安装包 <span class="tag gw">直接下载</span></h3>
+  <div class="downloads">
+    {{range .LocalFiles}}
+    <a class="dl" href="{{.URL}}">
+      <span><b title="{{.Name}}">{{.Name}}</b><small>{{.Note}} · {{.Size}}</small></span>
+      <span>下载 →</span>
+    </a>
+    {{end}}
+  </div>
+  {{else}}
+  <div class="empty">本站暂未上传安装包（管理员可将 APK / 客户端安装包放到服务器 <code>/var/lib/cqlan/downloads</code>，这里会自动出现）。</div>
+  {{end}}
+
+  <h2 class="sec"><span class="bar"></span>网关客户端说明 <small>路由器 / NAS / 飞牛 / Windows 电脑作网关</small></h2>
+  <div class="grid">
+    <div class="note">
+      <b>网关客户端不在这里直接生成连接信息。</b><br>
+      它会把所在设备的一整片局域网共享给所有客户端访问，每台设备需要单独的密钥和网段配置。流程是：<br>
+      ① 管理员在管理后台「网关客户端」里添加设备并下载邀请文件（<code>.cqlan</code>）或二维码；<br>
+      ② 把邀请文件和对应安装包（OpenWrt / 群晖 / 飞牛应用 / Windows 客户端）拿到那台设备上部署；<br>
+      ③ 设备连上后，它所在网段会自动对所有个人客户端开放。
+      <div><a class="btn ghost" href="{{.AdminURL}}">管理员去添加 →</a></div>
+    </div>
+    <div class="note">
+      <b>连接信息从哪里拿？</b><br>
+      本站页面只提供客户端下载和接入指引，<b>不显示任何连接信息</b>（订阅链接、二维码、站点邀请都由管理员在后台生成并转交）。<br><br>
+      如果你是普通使用者：先下载 Karing，再找管理员要你的订阅二维码或链接；<br>
+      如果你是管理员：点右上角「管理员登录」，在后台添加客户端并把连接信息发给对方。
+      <div><a class="btn primary" href="{{.AdminURL}}">管理员登录 →</a></div>
+    </div>
+  </div>
+
+  {{if .ShowInternal}}{{if .QuickLinks}}
+  <h2 class="sec"><span class="bar"></span>内网快捷入口 <small>已接入或位于内网 / VPN 时可直接打开</small></h2>
   <div class="quick">
     {{range .QuickLinks}}
     <a href="{{.URL}}" target="_blank" rel="noreferrer"><b>{{.Name}}</b><span>→</span></a>
     {{end}}
   </div>
-  {{end}}
-
-  <h2 class="sec"><span class="bar"></span>个人客户端 <small>手机 · 平板 · 电脑安装 Karing 扫码接入，用来访问内网</small></h2>
-  {{if .Users}}
-  <div class="grid two">
-    {{range .Users}}
-    <div class="card" id="user-{{.Name}}">
-      <div class="card-head">
-        <span class="name">{{.Name}}</span>
-        {{if .Active}}<span class="tag ok">{{.Status}}</span>{{else}}<span class="tag off">{{.Status}}</span>{{end}}
-        <span class="sub">{{.Expires}}</span>
-        {{if .Remark}}<span class="tag">{{.Remark}}</span>{{end}}
-      </div>
-      <div class="row">
-        <div class="copybox"><code id="sub-{{.Name}}">{{.SubURL}}</code></div>
-        <button class="btn small ghost" onclick="copyText(document.getElementById('sub-{{.Name}}').textContent, this)">复制订阅</button>
-      </div>
-      <div class="row" style="margin-top:10px">
-        <a class="btn primary" href="{{.InstallURL}}">一键导入 Karing</a>
-        <a class="btn ghost" href="{{.SubURL}}" target="_blank" rel="noreferrer">查看配置</a>
-        <button class="btn ghost" onclick="copyText({{printf "%q" .InstallURL}}, this)">复制导入链接</button>
-      </div>
-      <div class="qrrow">
-        <img class="qr" src="{{.QRURL}}" alt="二维码" loading="lazy" onclick="zoom('{{.QRURL}}','{{.Name}}')">
-        <div class="qr-note">
-          <b>扫码一键导入</b><br>
-          手机 Karing「配置 → 扫码」直接识别；<br>
-          也可复制上方订阅链接，在 Karing 里「添加配置 → 从剪贴板导入」。
-        </div>
-      </div>
-      <details>
-        <summary>接入网段与状态</summary>
-        <div class="kv">
-          <span>可访问网段</span>
-          <span class="chips">{{range .Routes}}<span class="chip">{{.}}</span>{{end}}</span>
-          <span>订阅拉取</span><span><b>{{.Hits}}</b> 次{{if .LastSeen}} · 最近 {{.LastSeen}}{{end}}</span>
-          <span>已用流量</span><span><b>{{.Used}}</b> / {{.Quota}}</span>
-        </div>
-      </details>
-    </div>
-    {{end}}
-  </div>
-  {{else}}
-  <div class="empty">还没有个人客户端。管理员可在管理后台「个人客户端」里添加。</div>
-  {{end}}
-
-  <h2 class="sec"><span class="bar"></span>网关客户端 <small>路由器 / NAS / 飞牛 / Windows 电脑作网关，把所在局域网共享出来</small></h2>
-  {{if .Sites}}
-  <div class="grid two">
-    {{range .Sites}}
-    <div class="card" id="site-{{.Name}}">
-      <div class="card-head">
-        <span class="name">{{.Name}}</span>
-        <span class="tag {{if eq .Kind "windows"}}win{{else}}ok{{end}}">{{.KindLabel}}</span>
-        {{if .AllowLAN}}<span class="tag lan">允许访问本地局域网</span>{{end}}
-        {{if .Disabled}}<span class="tag off">已停用</span>{{end}}
-      </div>
-      <div class="kv" style="margin-top:0">
-        <span>隧道地址</span><span class="chips"><span class="chip">{{.TunnelIP}}</span></span>
-        <span>所在局域网</span><span class="chips">{{range .LANCIDRs}}<span class="chip">{{.}}</span>{{end}}{{if not .LANCIDRs}}<span class="sub">未登记（客户端可自动上报）</span>{{end}}</span>
-      </div>
-      {{if .KeyMissing}}
-      <div class="empty" style="margin-top:12px">密钥文件缺失，无法生成邀请</div>
-      {{else}}
-      <div class="qrrow">
-        <img class="qr" src="{{.QRURL}}" alt="邀请二维码" loading="lazy" onclick="zoom('{{.QRURL}}','{{.Name}} 邀请')">
-        <div class="qr-note">
-          <b>Windows 客户端 / 站点安装包</b><br>
-          下载 .cqlan 邀请文件，双击 CQ-LAN.exe 后导入；<br>
-          或直接用客户端扫描右侧二维码。
-        </div>
-      </div>
-      <div class="invite-actions">
-        <a class="btn primary" href="{{.DownloadURL}}">下载邀请 .cqlan</a>
-        {{if .InviteLink}}<button class="btn ghost" onclick="copyText({{printf "%q" .InviteLink}}, this)">复制 cqlan:// 链接</button>{{end}}
-      </div>
-      <details>
-        <summary>该站点可访问的网段与路由同步</summary>
-        <div class="kv">
-          <span>远端网段</span>
-          <span class="chips">{{range .Routes}}<span class="chip">{{.}}</span>{{end}}</span>
-          {{if .RoutesURL}}
-          <span>路由同步地址</span>
-          <span><code style="font-size:11.5px;word-break:break-all">{{.RoutesURL}}</code></span>
-          {{end}}
-        </div>
-        {{if .SyncCmd}}
-        <div class="syncbox">
-          <code id="sync-{{.Name}}">{{.SyncCmd}}</code>
-          <button class="btn small ghost" type="button" onclick="copyText(document.getElementById('sync-{{.Name}}').textContent, this)">复制同步命令</button>
-        </div>
-        {{end}}
-        <div>
-        </div>
-      </details>
-      {{end}}
-    </div>
-    {{end}}
-  </div>
-  {{else}}
-  <div class="empty">还没有网关客户端。管理员可在管理后台「网关客户端」里添加。</div>
-  {{end}}
-
-  <h2 class="sec"><span class="bar"></span>下载 <small>客户端与安装包</small></h2>
-  <div class="downloads">
-    {{range .Downloads}}
-    <a class="dl" href="{{.URL}}"><span>{{.Name}}<small>{{.Size}}</small></span><span>下载 →</span></a>
-    {{end}}
-    {{range .KaringLinks}}
-    <a class="dl" href="{{.URL}}" target="_blank" rel="noreferrer"><span>{{.Name}}<small>Karing 官方发布页（GPL-3.0）</small></span><span>前往 →</span></a>
-    {{end}}
-  </div>
-
-  <h2 class="sec"><span class="bar"></span>使用步骤</h2>
-  <div class="steps">
-    <div class="step"><div class="n">1</div><b>安装 Karing</b><p>Android 直接安装 APK；Windows / macOS 从官方发布页下载对应安装包；iOS 需非大陆区 Apple ID。</p></div>
-    <div class="step"><div class="n">2</div><b>扫码或导入链接</b><p>点上方「一键导入 Karing」，或在 Karing 里扫描二维码；订阅会自动定期更新。</p></div>
-    <div class="step"><div class="n">3</div><b>打开连接</b><p>回到 Karing 首页打开开关即可。内网网段自动走隧道，其他流量保持直连。</p></div>
-  </div>
+  {{end}}{{end}}
 
   <footer>
     {{.Brand}} · {{if .BrandURL}}<a href="{{.BrandURL}}" target="_blank" rel="noreferrer">{{.BrandURL}}</a>{{end}}
-    {{if .BrandFAQ}} · <a href="{{.BrandFAQ}}" target="_blank" rel="noreferrer">使用帮助</a>{{end}} · <a href="/admin">管理后台</a><br>
+    {{if .BrandFAQ}} · <a href="{{.BrandFAQ}}" target="_blank" rel="noreferrer">使用帮助</a>{{end}} · <a href="{{.AdminURL}}">管理后台</a><br>
     服务端版本 v{{.Version}} · 页面生成于 {{.GeneratedAt}} · 本软件以 GPL-3.0 开源，Karing 为其各自作者的作品
   </footer>
 </div>
-
-<div id="toast">已复制</div>
-<div id="modal" onclick="this.classList.remove('show')"><div class="inner"><img id="modal-img" src="" alt=""><p id="modal-txt"></p></div></div>
-
-<script>
-function toast(msg){var t=document.getElementById('toast');t.textContent=msg||'已复制';t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('show')},1600)}
-function copyText(text,btn){
-  var done=function(){toast('已复制');if(btn){var o=btn.textContent;btn.textContent='已复制 ✓';setTimeout(function(){btn.textContent=o},1200)}};
-  if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(text).then(done,function(){fallback(text,done)})}else{fallback(text,done)}
-}
-function fallback(text,done){var ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');done()}catch(e){alert(text)}document.body.removeChild(ta)}
-function zoom(src,name){var m=document.getElementById('modal');document.getElementById('modal-img').src=src;document.getElementById('modal-txt').textContent=name;m.classList.add('show')}
-</script>
 </body>
 </html>
