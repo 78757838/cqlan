@@ -174,6 +174,10 @@ func applyFW4(p RuleParams) error {
 	_ = uci("set", "firewall."+fw4Zone+".output=ACCEPT")
 	_ = uci("set", "firewall."+fw4Zone+".forward=ACCEPT")
 	if p.AllowLAN {
+		// masq=1 on the tunnel zone: traffic from the virtual network leaving
+		// to the LAN is SNATed to the router LAN IP, so LAN hosts reply via
+		// the router even when the router is not the LAN's default gateway.
+		_ = uci("set", "firewall."+fw4Zone+".masq=1")
 		_ = uci("-q", "set", "firewall.cqlan_gw_lan=forwarding")
 		_ = uci("set", "firewall.cqlan_gw_lan.src="+fw4Zone)
 		_ = uci("set", "firewall.cqlan_gw_lan.dest="+p.DestZone)
@@ -181,6 +185,7 @@ func applyFW4(p RuleParams) error {
 		_ = uci("set", "firewall.cqlan_gw_lan_back.src="+p.DestZone)
 		_ = uci("set", "firewall.cqlan_gw_lan_back.dest="+fw4Zone)
 	} else {
+		_ = uci("-q", "delete", "firewall."+fw4Zone+".masq")
 		_ = uci("-q", "delete", "firewall.cqlan_gw_lan")
 		_ = uci("-q", "delete", "firewall.cqlan_gw_lan_back")
 	}

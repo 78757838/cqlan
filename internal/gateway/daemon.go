@@ -773,7 +773,10 @@ func (d *Daemon) doSync(gen int) {
 	cfg := *d.cfg
 	d.mu.RUnlock()
 	if cfg.RoutesURL == "" {
-		routes := append([]string{}, cfg.Routes...)
+		routes, skipped := filterRoutesForLocal(append([]string{}, cfg.Routes...), d.effectiveIface())
+		if len(skipped) > 0 {
+			d.logs.add("ignored routes overlapping local LAN: " + strings.Join(skipped, ", "))
+		}
 		d.opsMu.Lock()
 		err := d.routeMgr.Apply(routes)
 		d.opsMu.Unlock()
@@ -807,6 +810,10 @@ func (d *Daemon) doSync(gen int) {
 		d.routes.Source = "fallback"
 		d.mu.Unlock()
 		return
+	}
+	routes, skipped := filterRoutesForLocal(routes, d.effectiveIface())
+	if len(skipped) > 0 {
+		d.logs.add("ignored synced routes overlapping local LAN: " + strings.Join(skipped, ", "))
 	}
 	d.opsMu.Lock()
 	applyErr := d.routeMgr.Apply(routes)
@@ -1039,4 +1046,50 @@ func (d *Daemon) stopWeb() {
 		_ = os.Remove(d.webSock)
 		d.webSock = ""
 	}
+}
+
+// filterRoutesForLocal drops routes that cover an IP assigned to a non-tunnel
+// interface: such a route would hijack the gateway's own LAN and cut it off.
+func filterRoutesForLocal(routes []string, tunnelIface string) (kept, skipped []string) {
+	var locals []net.IP
+	if ifs, err := net.Interfaces(); err == nil {
+		for _, ifc := range ifs {
+			if ifc.Name == tunnelIface || ifc.Flags&net.FlagLoopback != 0 {
+				continue
+			}
+			addrs, _ := ifc.Addrs()
+			for _, a := range addrs {
+				ipn, ok := a.(*net.IPNet)
+				if !ok {
+					continue
+				}
+				if ip4 := ipn.IP.To4(); ip4 != nil {
+					locals = append(locals, ip4)
+				}
+			}
+		}
+	}
+	for _, r := range routes {
+		if r == "" {
+			continue
+		}
+		_, nw, err := net.ParseCIDR(r)
+		if err != nil {
+			kept = append(kept, r)
+			continue
+		}
+		conflict := false
+		for _, ip := range locals {
+			if nw.Contains(ip) {
+				conflict = true
+				break
+			}
+		}
+		if conflict {
+			skipped = append(skipped, r)
+		} else {
+			kept = append(kept, r)
+		}
+	}
+	return kept, skipped
 }
