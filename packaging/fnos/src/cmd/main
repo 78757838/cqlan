@@ -1,0 +1,293 @@
+#!/bin/bash
+# CQ-LAN fnOS gateway client (cqgw kernel)
+# Called by fnOS app center: cmd/main start|stop|status|cleanup
+
+TUN_IF="rawgre0"
+GATEWAY_PREFIX="/app/rawgrefnos"
+
+APP_DIR="${TRIM_APPDEST:-$(cd "$(dirname "$0")/../app" && pwd)}"
+CMD_DIR="$(cd "$(dirname "$0")" && pwd)"
+DATA_DIR="${TRIM_PKGVAR:-${APP_DIR}/var}"
+ETC_DIR="${TRIM_PKGETC:-${APP_DIR}/etc}"
+LOG_SRC="${TRIM_DATA_SHARE_PATHS:-}"
+LOG_DIR="${LOG_SRC%%:*}"
+[ -n "$LOG_DIR" ] || LOG_DIR="${DATA_DIR}/logs"
+
+mkdir -p "$LOG_DIR" "$DATA_DIR" "$ETC_DIR" 2>/dev/null || true
+if [ ! -w "$LOG_DIR" ] || ! ( : >> "$LOG_DIR/.write-test" ) 2>/dev/null; then
+    LOG_DIR="${DATA_DIR}/logs"
+    mkdir -p "$LOG_DIR" 2>/dev/null || true
+fi
+rm -f "$LOG_DIR/.write-test" 2>/dev/null || true
+chmod 755 "$LOG_DIR" 2>/dev/null || true
+
+if [ -f "$CMD_DIR/lib_config.sh" ]; then
+    # shellcheck disable=SC1091
+    . "$CMD_DIR/lib_config.sh"
+else
+    echo "missing lib_config.sh" >&2
+    exit 1
+fi
+RG_CONF_FILE="$ETC_DIR/config.conf"
+rg_conf_reload
+
+SETUP_LOG="$LOG_DIR/setup.log"
+CONFIG="$ETC_DIR/config.json"
+INVITE_LINK="$ETC_DIR/invite.link"
+INVITE_APPLIED="$ETC_DIR/invite.applied"
+APPLY_FLAG="$ETC_DIR/.apply-wizard"
+RUNTIME_DIR="$DATA_DIR/runtime"
+MAIN_PID_FILE="$DATA_DIR/main.pid"
+CQGW_PID_FILE="$ETC_DIR/cqgw.pid"
+STATUS_FILE="$ETC_DIR/status.json"
+SOCK="$APP_DIR/app.sock"
+
+log() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$SETUP_LOG" 2>/dev/null
+}
+
+fail() {
+    log "ERROR: $*"
+    echo "$*" > "$DATA_DIR/last-error.txt" 2>/dev/null || true
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        echo "$*" > "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+    fi
+}
+
+main_pid_alive() {
+    [ -f "$MAIN_PID_FILE" ] || return 1
+    local pid
+    pid=$(head -n 1 "$MAIN_PID_FILE" 2>/dev/null | tr -d '[:space:]')
+    [ -n "$pid" ] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    if [ -r "/proc/$pid/cmdline" ]; then
+        tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "cqgw run" || return 1
+    fi
+    echo "$pid"
+    return 0
+}
+
+prepare_runtime() {
+    local arch bin src dst
+    arch=$(uname -m)
+    case "$arch" in
+        aarch64|arm64) bin="arm64" ;;
+        x86_64|amd64)  bin="amd64" ;;
+        *) fail "不支持的 CPU 架构: $arch（仅支持 x86_64 / aarch64）"; return 1 ;;
+    esac
+    mkdir -p "$RUNTIME_DIR" 2>/dev/null || true
+    for n in cqgw rawgre; do
+        src="$APP_DIR/bin/${n}-${bin}"
+        dst="$RUNTIME_DIR/$n"
+        if [ ! -f "$src" ]; then
+            fail "安装包缺少文件: bin/${n}-${bin}"
+            return 1
+        fi
+        if [ ! -x "$dst" ] || ! cmp -s "$src" "$dst"; then
+            cp -f "$src" "$dst" 2>>"$SETUP_LOG" || { fail "无法复制 $n 到 $RUNTIME_DIR"; return 1; }
+            chmod 755 "$dst" 2>/dev/null || true
+        fi
+    done
+    return 0
+}
+
+json_list() {
+    local out="" x
+    for x in "$@"; do
+        [ -n "$x" ] || continue
+        out="${out:+$out, }\"$x\""
+    done
+    printf '[%s]' "$out"
+}
+
+write_config_from_conf() {
+    local routes_json probes_json allow_txt
+    routes_json=$(json_list $CONF_REMOTE_ROUTES)
+    # shellcheck disable=SC2046
+    probes_json=$(json_list $(printf '%s' "$CONF_PING_TARGETS" | tr ',' ' '))
+    allow_txt=false
+    [ "$CONF_ALLOW_LAN" = "yes" ] && allow_txt=true
+    if [ -z "${CONF_KEY:-}" ] || [ "${#CONF_KEY}" -ne 64 ]; then
+        fail "缺少站点密钥（请在应用配置中填写，或填写邀请链接）"
+        return 1
+    fi
+    local tmp="$CONFIG.tmp"
+    cat > "$tmp" <<EOF
+{
+  "version": 1,
+  "name": "fnos",
+  "server": "$CONF_PEER",
+  "key": "$CONF_KEY",
+  "tunnel_ip": "$CONF_TUNNEL_IP",
+  "hub_tun": "$CONF_SERVER_TUN_IP",
+  "routes": $routes_json,
+  "allow_lan": $allow_txt,
+  "lan_cidrs": ["$CONF_LAN_CIDR"],
+  "dns_resolver": "$CONF_DNS_SERVER",
+  "mtu": 1400,
+  "keepalive": "10s",
+  "iface": "$TUN_IF",
+  "srcif": "$CONF_WAN_IF",
+  "lan_if": "$CONF_LAN_IF",
+  "lan_ip": "$CONF_LAN_IP",
+  "probe_targets": $probes_json,
+  "web": {"listen": "unix:$SOCK", "prefix": "$GATEWAY_PREFIX"},
+  "rawgre_bin": "$RUNTIME_DIR/rawgre"
+}
+EOF
+    if [ ! -s "$tmp" ]; then
+        fail "无法写入配置 $CONFIG"
+        return 1
+    fi
+    chmod 600 "$tmp" 2>/dev/null || true
+    mv -f "$tmp" "$CONFIG"
+}
+
+apply_wizard() {
+    local need=0 changed=0
+    if [ -n "$CONF_INVITE" ]; then
+        if [ "$(cat "$INVITE_LINK" 2>/dev/null)" != "$CONF_INVITE" ]; then
+            printf '%s' "$CONF_INVITE" > "$INVITE_LINK"
+            rm -f "$INVITE_APPLIED"
+        fi
+        if [ ! -f "$INVITE_APPLIED" ]; then
+            log "importing invite link"
+            if ! "$RUNTIME_DIR/cqgw" import --link "$(cat "$INVITE_LINK")" --config "$CONFIG" >> "$SETUP_LOG" 2>&1; then
+                fail "导入邀请失败：$(tail -n 3 "$SETUP_LOG" 2>/dev/null | tr '\n' ' ')"
+                return 1
+            fi
+            cp -f "$INVITE_LINK" "$INVITE_APPLIED"
+            need=1
+        fi
+    else
+        rm -f "$INVITE_LINK" "$INVITE_APPLIED"
+    fi
+
+    if [ "$need" = "1" ] || [ -f "$APPLY_FLAG" ] || [ ! -f "$CONFIG" ]; then
+        if [ -n "$CONF_INVITE" ] && [ -f "$CONFIG" ]; then
+            log "applying wizard behaviour fields onto config.json"
+            if ! "$RUNTIME_DIR/cqgw" set --config "$CONFIG" \
+                    "web_listen=unix:$SOCK" "web_prefix=$GATEWAY_PREFIX" \
+                    "allow_lan=$CONF_ALLOW_LAN" "lan_cidrs=$CONF_LAN_CIDR" \
+                    "probe_targets=$CONF_PING_TARGETS" \
+                    "srcif=$CONF_WAN_IF" "lan_if=$CONF_LAN_IF" "lan_ip=$CONF_LAN_IP" >> "$SETUP_LOG" 2>&1; then
+                fail "应用配置失败：$(tail -n 3 "$SETUP_LOG" 2>/dev/null | tr '\n' ' ')"
+                return 1
+            fi
+            changed=1
+        else
+            write_config_from_conf || return 1
+            changed=1
+        fi
+        rm -f "$APPLY_FLAG"
+    fi
+    [ "$changed" = "1" ] && log "config ready: $CONFIG"
+    return 0
+}
+
+stop_cqgw() {
+    local pid i=0
+    pid=$(main_pid_alive) || pid=""
+    if [ -n "$pid" ]; then
+        kill -TERM "$pid" 2>/dev/null || true
+        while kill -0 "$pid" 2>/dev/null && [ $i -lt 48 ]; do i=$((i+1)); sleep 0.25; done
+        if kill -0 "$pid" 2>/dev/null; then
+            kill -KILL "$pid" 2>/dev/null || true
+            sleep 0.3
+        fi
+    fi
+    rm -f "$MAIN_PID_FILE" "$CQGW_PID_FILE"
+    # leftover cqgw from an older run (e.g. after crash) for this config
+    pkill -f "cqgw run --config ${CONFIG}" 2>/dev/null || true
+    if [ -x "$RUNTIME_DIR/cqgw" ] && [ -f "$CONFIG" ]; then
+        "$RUNTIME_DIR/cqgw" cleanup --config "$CONFIG" >> "$SETUP_LOG" 2>&1 || true
+    fi
+    rm -f "$SOCK" 2>/dev/null || true
+}
+
+start_app() {
+    log "=== start ==="
+    if main_pid_alive >/dev/null && [ -e "/sys/class/net/$TUN_IF" ]; then
+        log "already running"
+        return 0
+    fi
+    stop_cqgw
+    rm -f "$DATA_DIR/last-error.txt"
+
+    if [ ! -e /dev/net/tun ]; then
+        modprobe tun 2>>"$SETUP_LOG" || true
+    fi
+    if [ ! -e /dev/net/tun ]; then
+        fail "缺少 /dev/net/tun，无法创建隧道网卡（内核未启用 TUN）"
+        return 1
+    fi
+    prepare_runtime || return 1
+    apply_wizard || return 1
+
+    if [ -f "$SETUP_LOG" ] && [ "$(wc -l < "$SETUP_LOG" 2>/dev/null || echo 0)" -gt 2500 ]; then
+        tail -n 2000 "$SETUP_LOG" > "$SETUP_LOG.tmp" 2>/dev/null && mv -f "$SETUP_LOG.tmp" "$SETUP_LOG" 2>/dev/null || true
+    fi
+
+    log "starting cqgw: config=$CONFIG allow_lan=$CONF_ALLOW_LAN invite=$([ -n "$CONF_INVITE" ] && echo yes || echo no)"
+    nohup "$RUNTIME_DIR/cqgw" run --config "$CONFIG" </dev/null >> "$LOG_DIR/cqgw.out" 2>&1 &
+    echo "$!" > "$MAIN_PID_FILE"
+
+    local i=0 alive=""
+    while [ $i -lt 60 ]; do
+        i=$((i+1))
+        sleep 0.25
+        if ! main_pid_alive >/dev/null; then
+            break
+        fi
+        if [ -e "/sys/class/net/$TUN_IF" ] && [ -s "$STATUS_FILE" ]; then
+            alive=1
+            break
+        fi
+    done
+    if ! main_pid_alive >/dev/null; then
+        local tailtxt
+        tailtxt=$(tail -n 8 "$SETUP_LOG" 2>/dev/null | tr '\n' ' ')
+        fail "cqgw 启动后退出：$tailtxt"
+        rm -f "$MAIN_PID_FILE"
+        return 1
+    fi
+    if [ -z "$alive" ]; then
+        log "WARN: cqgw still running but tunnel interface/status not ready yet; will keep retrying in background"
+    fi
+    sleep 1
+    if ! main_pid_alive >/dev/null; then
+        fail "cqgw 启动后退出：$(tail -n 8 "$SETUP_LOG" 2>/dev/null | tr '\n' ' ')"
+        return 1
+    fi
+    log "started ok pid=$(cat "$MAIN_PID_FILE" 2>/dev/null)"
+    return 0
+}
+
+stop_app() {
+    log "=== stop ==="
+    stop_cqgw
+    log "stopped"
+    return 0
+}
+
+case "$1" in
+    start)
+        start_app
+        ;;
+    stop)
+        stop_app
+        ;;
+    status)
+        if main_pid_alive >/dev/null; then
+            exit 0
+        fi
+        exit 3
+        ;;
+    cleanup)
+        stop_app
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|status|cleanup}" > "${TRIM_TEMP_LOGFILE:-/dev/null}" 2>/dev/null || true
+        exit 1
+        ;;
+esac

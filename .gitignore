@@ -19,3 +19,6 @@ state.json
 # IDE
 .idea/
 .vscode/
+
+# local build outputs
+/build/

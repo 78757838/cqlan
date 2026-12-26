@@ -1,0 +1,27 @@
+#!/bin/bash
+# Apply app-settings wizard changes to config.conf and restart the gateway if running
+CMD_DIR="$(cd "$(dirname "$0")" && pwd)"
+[ -f "$CMD_DIR/lib_config.sh" ] && . "$CMD_DIR/lib_config.sh"
+
+LOG_FILE_CHANGE="${TRIM_PKGVAR:-/tmp}/config-change.log"
+mkdir -p "${TRIM_PKGVAR:-/tmp}" 2>/dev/null || true
+if ! rg_conf_save_from_wizard >> "$LOG_FILE_CHANGE" 2>&1; then
+    exit 1
+fi
+
+PID_FILE="${TRIM_PKGVAR:-}/main.pid"
+if [ -f "$PID_FILE" ]; then
+    PID=$(head -n 1 "$PID_FILE" 2>/dev/null | tr -d '[:space:]')
+    if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+        MAIN="/var/apps/${TRIM_APPNAME}/cmd/main"
+        if [ -f "$MAIN" ]; then
+            bash "$MAIN" stop >> "$LOG_FILE_CHANGE" 2>&1 || true
+            sleep 1
+            if ! bash "$MAIN" start >> "$LOG_FILE_CHANGE" 2>&1; then
+                echo "配置已保存，但重启组网服务失败；请查看应用日志目录中的 setup.log" > "${TRIM_TEMP_LOGFILE:-/dev/null}" 2>/dev/null || true
+                exit 1
+            fi
+        fi
+    fi
+fi
+exit 0

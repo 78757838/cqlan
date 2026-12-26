@@ -1,0 +1,197 @@
+[
+  {
+    "stepTitle": "连接信息（推荐粘贴邀请链接）",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "<b>推荐做法</b>：在 CQ-LAN 管理后台给这台飞牛生成「邀请」，把 <b>cqlan://v1/…</b> 整段粘贴到下面的「邀请链接」里 —— 安装后自动完成设备绑定激活与服务端路由同步，下面的手动参数会被忽略。</br><b>没有邀请链接</b>：留空即可，下面已按当前 CQ-LAN 服务端（198712161.xyz）填好默认值（旧版 PSK 方式，可正常连通，但不具备设备绑定与路由同步）。</br>安装完成后，也可以在飞牛桌面「CQ-LAN 组网」状态页里随时导入邀请或手动修改配置。"
+      },
+      {
+        "type": "text",
+        "field": "wizard_invite",
+        "label": "邀请链接（可选，cqlan://v1/…）",
+        "initValue": "",
+        "rules": [
+          {
+            "pattern": "^$|^cqlan://v1/[A-Za-z0-9_-]+={0,2}$",
+            "message": "邀请链接应以 cqlan://v1/ 开头，整段粘贴，不要带空格或换行"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "stepTitle": "手动接入参数（没有邀请链接时使用）",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "以下默认值适配当前 CQ-LAN 服务端；接入其他 rawgre 服务端或换机器时再修改。前提：飞牛可访问公网，且所在网络放行 GRE（IP 协议 47）。"
+      },
+      {
+        "type": "text",
+        "field": "wizard_peer",
+        "label": "服务端地址（域名或 IPv4）",
+        "initValue": "198712161.xyz",
+        "rules": [
+          {
+            "required": true,
+            "message": "此项必填"
+          },
+          {
+            "pattern": "^[A-Za-z0-9._:-]+$",
+            "message": "只能填域名或 IPv4，不能带空格/端口"
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "field": "wizard_key",
+        "label": "站点密钥（64 位十六进制）",
+        "initValue": "8c23d789bc74f6d3600dcaa3b2743cf98b98407d3b35b9d5ae0607fbf7042de5",
+        "rules": [
+          {
+            "required": true,
+            "message": "此项必填"
+          },
+          {
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "message": "请输入 64 位十六进制字符"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "wizard_tunnel_ip",
+        "label": "本机隧道 IP（CIDR）",
+        "initValue": "100.100.100.12/24",
+        "rules": [
+          {
+            "required": true,
+            "message": "此项必填"
+          },
+          {
+            "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}/(3[0-2]|[12][0-9]|[1-9])$",
+            "message": "格式示例：100.100.100.12/24"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "wizard_lan_cidr",
+        "label": "飞牛所在局域网网段（CIDR）",
+        "initValue": "192.168.201.0/24",
+        "rules": [
+          {
+            "required": true,
+            "message": "此项必填"
+          },
+          {
+            "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}/(3[0-2]|[12][0-9]|[1-9])$",
+            "message": "格式示例：192.168.201.0/24"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "stepTitle": "行为与高级设置（通常保持不变）",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "<b>允许访问本地局域网</b>默认「关闭」：虚拟局域网内其他设备仅能访问飞牛本机；开启后，家/88 等设备可访问飞牛所在局域网（192.168.201.0/24）的其他主机（由飞牛自动做地址转换）。<br>远端路由在导入邀请后由服务端自动同步；无邀请时按下面填写。网卡/LAN IP 覆盖项留空自动识别。"
+      },
+      {
+        "type": "select",
+        "field": "wizard_allow_lan",
+        "label": "允许访问本地局域网（其他设备）",
+        "initValue": "no",
+        "options": [
+          {
+            "label": "关闭（默认）：仅可访问飞牛本机，隔离本地局域网",
+            "value": "no"
+          },
+          {
+            "label": "开启：虚拟局域网可访问飞牛所在局域网（192.168.201.0/24）的其他设备",
+            "value": "yes"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "wizard_remote_routes",
+        "label": "经隧道访问的远端网段（逗号/空格分隔）",
+        "initValue": "100.100.100.0/24,192.168.88.0/24,192.168.200.0/24,192.168.9.100/32",
+        "rules": [
+          {
+            "required": true,
+            "message": "此项必填"
+          },
+          {
+            "pattern": "^[0-9./, ]+$",
+            "message": "只能填 CIDR 列表，示例：192.168.88.0/24,192.168.200.0/24"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "wizard_server_tun_ip",
+        "label": "服务端隧道 IP（状态页首探测）",
+        "initValue": "100.100.100.1",
+        "rules": [
+          {
+            "required": true,
+            "message": "此项必填"
+          },
+          {
+            "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}$",
+            "message": "格式示例：100.100.100.1"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "wizard_dns_server",
+        "label": "解析服务端域名的 DNS",
+        "initValue": "223.5.5.5",
+        "rules": [
+          {
+            "required": true,
+            "message": "此项必填"
+          },
+          {
+            "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}$",
+            "message": "格式示例：223.5.5.5"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "wizard_ping_targets",
+        "label": "状态页探测目标（IPv4，逗号分隔，可留空）",
+        "initValue": "100.100.100.1,192.168.88.61,192.168.9.100,192.168.201.30",
+        "rules": []
+      },
+      {
+        "type": "text",
+        "field": "wizard_lan_if",
+        "label": "LAN 网卡名（留空自动识别）",
+        "initValue": "",
+        "rules": []
+      },
+      {
+        "type": "text",
+        "field": "wizard_lan_ip",
+        "label": "LAN IP 覆盖（留空自动识别）",
+        "initValue": "",
+        "rules": []
+      },
+      {
+        "type": "text",
+        "field": "wizard_wan_if",
+        "label": "出公网网卡名（留空自动识别）",
+        "initValue": "",
+        "rules": []
+      }
+    ]
+  }
+]

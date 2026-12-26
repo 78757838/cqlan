@@ -79,7 +79,7 @@ Config keys for set:
   server=host  key=<64hex>  tunnel_ip=ip/24  routes_url=url
   activation_url=url  activation_token=tok  dns_resolver=ip  mtu=1400
   keepalive=10s  iface=rawgre0  srcif=eth0  lan_if=br-lan  lan_ip=ip
-  web_listen=0.0.0.0:8099  web_password=pw
+  web_listen=0.0.0.0:8099|unix:/path/app.sock  web_prefix=/app/rawgrefnos  web_password=pw
 `)
 }
 

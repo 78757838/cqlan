@@ -1,0 +1,6 @@
+#!/bin/bash
+# pre-install checks (non-fatal)
+if [ ! -e /dev/net/tun ]; then
+    modprobe tun 2>/dev/null || true
+fi
+exit 0

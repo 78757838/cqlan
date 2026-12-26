@@ -75,6 +75,8 @@ func ApplyKV(c *Config, pairs map[string]string) error {
 			c.ProbeTargets = splitList(v)
 		case "web_listen":
 			c.Web.Listen = v
+		case "web_prefix":
+			c.Web.Prefix = v
 		case "web_password":
 			c.Web.Password = v
 		default:

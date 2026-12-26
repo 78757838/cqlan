@@ -108,7 +108,7 @@ cqgw version
 - [x] `cqgw` 网关内核（配置/邀请导入/route-sync/allow_lan/状态页/诊断/cleanup）+ 单测（2026-12-26：`internal/gateway` + `cmd/cqgw`；在干净 Debian CT 上实测：邀请导入→自动激活绑定→挑战握手→TUN→路由同步 rev 1→新增站点后 resync rev 2 自动加路由并更新 NAT→状态页/配置 API/CSRF/allow_lan 切换→诊断包脱敏；nft 规则清理与卸载通过）
 - [x] 邀请带 `routes_url`（v0.8.0 起服务端生成邀请自动带上站点路由同步地址）
 - [x] Linux 通用安装脚本 `scripts/install-gateway.sh`（systemd + 状态页 + allow_lan 开关；实测）
-- [ ] 飞牛 fpk 升级（cqgw 内核、状态页、默认 allow_lan=no、自动激活绑定）← 下一步
+- [x] 飞牛 fpk 2.0.0（cqgw 内核、状态页经 unix socket/前缀、默认 allow_lan=no、向导可粘贴邀请或手动参数、自动激活绑定、路由同步；Debian 12 容器模拟 fnOS 环境实测，见 docs/fnos.md）
 - [ ] OpenWrt 网关安装脚本 + ipk/apk（`packaging/openwrt/install-gateway-openwrt.sh` 已写，含 procd/fw4 zone/自动依赖；待 OpenWrt 实机/VM 回归）
 - [ ] 群晖 SPK：`packaging/synology/{build-spk.sh,cqgw-setup.sh}` + `docs/synology.md` 已写（SSH 提权步骤），待在 DSM 实机验证
 - [ ] Linux `.deb` 打包（可选，脚本已可用）

@@ -1,0 +1,8 @@
+#!/bin/bash
+chmod 755 "${TRIM_APPDEST}/bin/"* 2>/dev/null || true
+chmod 600 "${TRIM_APPDEST}/key/rawgre.key" 2>/dev/null || true
+# keep existing config.json / device key / config.conf; cmd/main will re-apply wizard fields if changed
+if [ -n "${TRIM_PKGETC:-}" ] && [ ! -f "${TRIM_PKGETC}/config.conf" ] && [ -f "/var/apps/${TRIM_APPNAME}/etc/config.conf" ]; then
+    cp -f "/var/apps/${TRIM_APPNAME}/etc/config.conf" "${TRIM_PKGETC}/config.conf" 2>/dev/null || true
+fi
+exit 0

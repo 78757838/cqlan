@@ -1,0 +1,3 @@
+#!/bin/bash
+# Field format rules are enforced by wizard; final validation happens in config_callback
+exit 0

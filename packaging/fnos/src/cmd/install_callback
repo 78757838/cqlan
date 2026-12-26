@@ -1,0 +1,16 @@
+#!/bin/bash
+# Post-install: persist wizard config (or defaults); cmd/main applies it on first start
+CMD_DIR="$(cd "$(dirname "$0")" && pwd)"
+[ -f "$CMD_DIR/lib_config.sh" ] && . "$CMD_DIR/lib_config.sh"
+
+chmod 755 "${TRIM_APPDEST}/bin/"* 2>/dev/null || true
+chmod 644 "${TRIM_APPDEST}/ui/images/"*.png 2>/dev/null || true
+chmod 600 "${TRIM_APPDEST}/key/rawgre.key" 2>/dev/null || true
+
+if [ -n "${TRIM_PKGETC:-}" ]; then
+    mkdir -p "$TRIM_PKGETC" "${TRIM_PKGVAR:-/tmp}" 2>/dev/null || true
+    if ! rg_conf_save_from_wizard >> "${TRIM_PKGVAR:-/tmp}/install-config.log" 2>&1; then
+        exit 1
+    fi
+fi
+exit 0

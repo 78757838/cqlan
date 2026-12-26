@@ -1,0 +1,16 @@
+appname=rawgrefnos
+version=2.0.0
+display_name=CQ-LAN 组网（飞牛）
+desc=把飞牛所在局域网（192.168.201.0/24）接入 CQ-LAN 异地虚拟局域网。网关内核 cqgw（GRE/47 + AES-256-GCM），支持邀请导入、一次性设备绑定激活、服务端路由自动同步与状态页。</br></br>要求：飞牛可正常访问公网，且所在网络允许发出 GRE（IP 协议 47）。</br>安装后在飞牛桌面打开「CQ-LAN 组网」即可查看状态、导入邀请与手动配置；默认不共享本机局域网（可在配置里开启）。安装包内含当前站点密钥，请勿外传。
+platform=all
+source=thirdparty
+maintainer=周修雲
+maintainer_url=https://cqiot.cc
+distributor=重庆景辰锐联信息技术服务有限公司
+distributor_url=https://cqiot.cc
+os_min_version=1.1.3100
+desktop_uidir=ui
+desktop_applaunchname=rawgrefnos.Application
+ctl_stop=true
+checkport=false
+disable_authorization_path=true
