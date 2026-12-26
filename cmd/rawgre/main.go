@@ -447,7 +447,10 @@ func loadServerPeers(path string) ([]*serverPeer, error) {
 		return nil, err
 	}
 	if len(peers) == 0 {
-		return nil, fmt.Errorf("no peers configured")
+		// A fresh server starts before any gateway client has been added; keep
+		// the tunnel interface and raw socket up so `cqlan site add` only has to
+		// restart the service (no peers means every packet is ignored).
+		log.Printf("load peers: no peers configured yet (add one with `cqlan site add`)")
 	}
 	return peers, nil
 }

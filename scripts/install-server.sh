@@ -266,6 +266,11 @@ fi
 
 # ---------- 2. system tools / sing-box ----------
 install_singbox() {
+  if [ -n "$LOCAL_DIR" ] && [ -x "$LOCAL_DIR/sing-box" ]; then
+    install -m 0755 "$LOCAL_DIR/sing-box" "$SINGBOX_BIN"
+    say "+ installed $SINGBOX_BIN (from $LOCAL_DIR)"
+    return 0
+  fi
   if [ -x "$SINGBOX_BIN" ] || [ -x /usr/bin/sing-box ] || have sing-box; then
     if [ ! -x "$SINGBOX_BIN" ]; then
       local p
@@ -279,7 +284,7 @@ install_singbox() {
     amd64|arm64|armv7|armv6) ;;
     *) warn "sing-box has no official $ARCH build; skipping download"; return 0 ;;
   esac
-  local url="https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}/sing-box-${SINGBOX_VERSION}-linux-${sbarch}.tar.gz"
+  local url="${SINGBOX_URL:-https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}/sing-box-${SINGBOX_VERSION}-linux-${sbarch}.tar.gz}"
   say "downloading sing-box ${SINGBOX_VERSION} (linux-$sbarch) ..."
   if download "$url" "$TMP/sing-box.tar.gz"; then
     mkdir -p "$TMP/sb" && tar -xzf "$TMP/sing-box.tar.gz" -C "$TMP/sb"
@@ -346,7 +351,14 @@ if [ "$RAWGRE_ON" = "0" ] && [ "$VLESS_ON" = "0" ]; then
   echo "error: both rawgre and vless are disabled in $CFG" >&2; exit 1
 fi
 
-if [ "$VLESS_ON" = "1" ]; then install_singbox; fi
+if [ "$VLESS_ON" = "1" ]; then
+  install_singbox
+  if [ ! -x "$SINGBOX_BIN" ]; then
+    echo "error: sing-box is required for VLESS but was not installed." >&2
+    echo "       retry with network/proxy, or pass --local-dir containing sing-box, or use --skip-vless." >&2
+    exit 1
+  fi
+fi
 
 if [ -n "$PORTAL_PASSWORD" ]; then
   "$CQLAN_BIN" portal set-password --user "$PORTAL_USER" --password "$PORTAL_PASSWORD" --config "$CFG" >/dev/null
