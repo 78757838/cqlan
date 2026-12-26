@@ -27,6 +27,7 @@ PURGE=0
 
 say() { printf '%s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
+put_bin() { mkdir -p "$(dirname "$2")"; cp -f "$1" "$2"; chmod 755 "$2"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -69,8 +70,8 @@ fi
 [ -f "$CQGW_SRC" ] || { echo "error: cqgw binary not found in $PKG_DIR/bin" >&2; exit 1; }
 [ -f "$RAWGRE_SRC" ] || { echo "error: rawgre binary not found in $PKG_DIR/bin" >&2; exit 1; }
 
-install -m 0755 "$CQGW_SRC" "$BIN_DIR/cqgw"
-install -m 0755 "$RAWGRE_SRC" "$BIN_DIR/rawgre"
+put_bin "$CQGW_SRC" "$BIN_DIR/cqgw"
+put_bin "$RAWGRE_SRC" "$BIN_DIR/rawgre"
 say "+ installed $BIN_DIR/cqgw, $BIN_DIR/rawgre ($ARCH)"
 
 mkdir -p "$ETC" /usr/local/etc/init.d
