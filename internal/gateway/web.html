@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CQ-LAN 网关客户端</title>
+<style>
+  :root{--bg:#f4f6fb;--card:#fff;--text:#1c2330;--muted:#6b7484;--line:#e6e9f0;--brand:#1a6dff;--brand2:#0fb8a0;--warn:#b26a00;--bad:#c0392b}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.6}
+  .wrap{max-width:1000px;margin:0 auto;padding:22px 14px 50px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+  .brand{display:flex;align-items:center;gap:10px}
+  .logo{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,var(--brand),var(--brand2));display:grid;place-items:center;color:#fff;font-weight:800}
+  h1{font-size:17px;margin:0}
+  .sub{font-size:12px;color:var(--muted)}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;font-size:12.5px;font-weight:700;background:#eef1f6;color:#5b6675}
+  .pill i{width:8px;height:8px;border-radius:50%;background:#9aa5b5;display:inline-block}
+  .pill.ok{background:#e6f8f2;color:#087f6d}.pill.ok i{background:#0fb8a0}
+  .pill.warn{background:#fff5e5;color:var(--warn)}.pill.warn i{background:#e6a23c}
+  .pill.bad{background:#fdecea;color:#a5281b}.pill.bad i{background:#e05252}
+  .grid{display:grid;grid-template-columns:1.05fr .95fr;gap:14px}
+  @media (max-width:820px){.grid{grid-template-columns:1fr}}
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 4px 18px rgba(24,39,75,.05);min-width:0}
+  .card h2{font-size:13px;margin:0 0 10px;color:#3b4659;letter-spacing:.3px;display:flex;align-items:center;gap:8px}
+  .card h2 .bar{width:3px;height:13px;border-radius:2px;background:var(--brand)}
+  .kv{display:grid;grid-template-columns:96px 1fr;gap:6px 10px;font-size:13px}
+  .kv span:nth-child(odd){color:var(--muted)}
+  .kv b{font-weight:600;word-break:break-all}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{background:#f1f4f9;border:1px solid var(--line);border-radius:8px;padding:2px 8px;font-size:12px;font-family:ui-monospace,Menlo,Consolas,monospace}
+  .probe{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:13px}
+  .probe:last-child{border-bottom:0}
+  .ok{color:#087f6d;font-weight:700}.bad{color:#c0392b;font-weight:700}
+  form .row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+  @media (max-width:560px){form .row{grid-template-columns:1fr}}
+  label{display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
+  input[type=text],input[type=password],input[type=number],textarea,select{width:100%;border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:13px;font-family:inherit;background:#fff;color:var(--text)}
+  textarea{min-height:60px;resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+  .check{display:flex;align-items:center;gap:8px;font-size:13px;padding:7px 0}
+  .hint{font-size:11.5px;color:var(--muted);margin-top:3px}
+  .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer;color:var(--text)}
+  button:hover{border-color:#c9d3e4}
+  button.primary{background:linear-gradient(135deg,var(--brand),#2f8bff);border-color:transparent;color:#fff}
+  button.ghost{background:#f8f9fc}
+  details.adv{margin-top:4px}
+  details.adv summary{cursor:pointer;color:var(--muted);font-size:12.5px;margin:8px 0}
+  pre.logs{background:#0f1420;color:#cfd8e6;border-radius:10px;padding:10px 12px;font-size:11.5px;line-height:1.55;max-height:220px;overflow:auto;margin:0;font-family:ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+  .msg{font-size:12.5px;margin-top:8px;color:var(--muted)}
+  .msg.ok{color:#087f6d}.msg.bad{color:#c0392b}
+  .note{background:#fff7e6;border:1px solid #f3d59b;color:#7a5600;border-radius:10px;padding:8px 11px;font-size:12px;margin-bottom:12px}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1c2330;color:#fff;padding:8px 16px;border-radius:999px;font-size:13px;opacity:0;transition:.2s;pointer-events:none}
+  #toast.show{opacity:.95}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">CQ</div>
+      <div>
+        <h1>CQ-LAN 网关客户端 · <span id="h-name">…</span></h1>
+        <div class="sub"><span id="h-ver">…</span> · <span id="h-server">…</span></div>
+      </div>
+    </div>
+    <div><span id="h-state" class="pill"><i></i>加载中</span></div>
+  </header>
+
+  <div class="grid">
+    <div>
+      <div class="card" style="margin-bottom:14px">
+        <h2><span class="bar"></span>连接状态</h2>
+        <div class="kv">
+          <span>状态</span><b id="s-state">…</b>
+          <span>服务端</span><b id="s-server">…</b>
+          <span>隧道 IP</span><b id="s-tunnel">…</b>
+          <span>外层网卡</span><b id="s-srcif">…</b>
+          <span>本机局域网</span><b id="s-lan">…</b>
+          <span>允许访问局域网</span><b id="s-allow">…</b>
+          <span>设备激活</span><b id="s-act">…</b>
+          <span>密钥指纹</span><b id="s-fp">…</b>
+          <span>防火墙后端</span><b id="s-fw">…</b>
+          <span>运行时长</span><b id="s-up">…</b>
+          <span>最近错误</span><b id="s-err">—</b>
+        </div>
+      </div>
+      <div class="card" style="margin-bottom:14px">
+        <h2><span class="bar"></span>路由</h2>
+        <div class="sub" id="r-meta" style="margin-bottom:8px">…</div>
+        <div class="chips" id="r-list"></div>
+        <div class="msg bad" id="r-err"></div>
+      </div>
+      <div class="card">
+        <h2><span class="bar"></span>连通性探测</h2>
+        <div id="probes"><div class="sub">等待探测…</div></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card" style="margin-bottom:14px">
+        <h2><span class="bar"></span>配置</h2>
+        <div class="note">身份信息（服务端 / 隧道 IP / 密钥 / 激活）一般由邀请导入；修改后若站点已绑定设备，需管理员在服务端「解绑设备」并重新导入新邀请。</div>
+        <form id="cfg-form" onsubmit="return false">
+          <div class="row">
+            <div><label>名称</label><input type="text" id="f-name"></div>
+            <div><label>服务端地址</label><input type="text" id="f-server"></div>
+          </div>
+          <div class="row">
+            <div><label>隧道 IP（CIDR）</label><input type="text" id="f-tunnel"></div>
+            <div><label>服务端隧道 IP</label><input type="text" id="f-hub"></div>
+          </div>
+          <div class="check">
+            <input type="checkbox" id="f-allow">
+            <label for="f-allow" style="margin:0;color:var(--text);font-size:13px">允许虚拟局域网访问本机所在局域网（allow_lan）</label>
+          </div>
+          <div class="row">
+            <div><label>本地局域网网段（逗号分隔）</label><input type="text" id="f-lancidrs"></div>
+            <div><label>源网卡（留空自动）</label><input type="text" id="f-srcif"></div>
+          </div>
+          <div class="row">
+            <div><label>局域网网卡（留空自动）</label><input type="text" id="f-lanif"></div>
+            <div><label>局域网 IP 覆盖（可选）</label><input type="text" id="f-lanip"></div>
+          </div>
+          <div><label>远端路由（逗号分隔；有路由同步时可被服务端覆盖）</label><textarea id="f-routes"></textarea></div>
+          <div class="row" style="margin-top:10px">
+            <div><label>探测目标（逗号分隔）</label><input type="text" id="f-probes"></div>
+            <div><label>DNS 解析服务器</label><input type="text" id="f-dns"></div>
+          </div>
+          <div class="row">
+            <div><label>状态页监听</label><input type="text" id="f-weblisten"></div>
+            <div><label>状态页口令（留空不修改）</label><input type="password" id="f-webpass" placeholder="可选"></div>
+          </div>
+          <details class="adv">
+            <summary>高级 / 身份字段（邀请自动填写）</summary>
+            <div class="row">
+              <div><label>站点密钥（留空不修改）</label><input type="password" id="f-key" placeholder="已设置，不显示"></div>
+              <div><label>MTU</label><input type="number" id="f-mtu" min="1280" max="1500"></div>
+            </div>
+            <div class="row">
+              <div><label>路由同步地址</label><input type="text" id="f-routesurl"></div>
+              <div><label>Keepalive</label><input type="text" id="f-keepalive"></div>
+            </div>
+            <div class="row">
+              <div><label>激活接口</label><input type="text" id="f-acturl"></div>
+              <div><label>激活码（留空不修改）</label><input type="password" id="f-acttok" placeholder="已设置，不显示"></div>
+            </div>
+            <div class="row">
+              <div><label>隧道网卡名</label><input type="text" id="f-iface"></div>
+              <div><label>状态页口令清空</label><div class="check"><input type="checkbox" id="f-webclear"><span style="font-size:12.5px;color:var(--muted)">清除</span></div></div>
+            </div>
+          </details>
+          <div class="btns">
+            <button type="button" class="primary" onclick="saveConfig()">保存并应用</button>
+            <button type="button" class="ghost" onclick="action('/api/resync')">重新同步路由</button>
+            <button type="button" class="ghost" onclick="action('/api/restart')">重启隧道</button>
+            <button type="button" class="ghost" onclick="location.href='/api/diagnostics'">下载诊断包</button>
+          </div>
+          <div class="msg" id="form-msg"></div>
+        </form>
+      </div>
+      <div class="card">
+        <h2><span class="bar"></span>最近日志</h2>
+        <pre class="logs" id="logs">…</pre>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="toast">已复制</div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(t){const x=$('toast');x.textContent=t;x.classList.add('show');setTimeout(()=>x.classList.remove('show'),1600)}
+function stateInfo(s){
+  if(s.state==='connected')return {cls:'ok',txt:'已连接'};
+  if(s.state==='connecting')return {cls:'warn',txt:'连接中'};
+  return {cls:'bad',txt:'未连接'};
+}
+function fmtUp(sec){sec=Math.floor(sec||0);const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;return (h?h+' 小时 ':'')+(h||m?m+' 分 ':'')+s+' 秒'}
+async function refresh(){
+  try{
+    const r=await fetch('/api/status',{cache:'no-store'});
+    const s=await r.json();
+    const si=stateInfo(s);
+    $('h-state').className='pill '+si.cls; $('h-state').innerHTML='<i></i>'+si.txt;
+    $('h-name').textContent=s.name||'gateway';
+    $('h-ver').textContent='v'+(s.client_version||'dev');
+    $('h-server').textContent=s.server||'';
+    $('s-state').textContent=si.txt;
+    $('s-server').textContent=s.server||'—';
+    $('s-tunnel').textContent=s.tunnel_ip||'—';
+    $('s-srcif').textContent=s.srcif||'自动';
+    $('s-lan').textContent=(s.lan_if||'未识别')+(s.lan_ip?' · '+s.lan_ip:'');
+    $('s-allow').textContent=s.allow_lan?'开启（局域网已共享）':'关闭（仅本机）';
+    $('s-act').textContent=s.activation==='activated'?'已绑定设备':(s.activation==='pending'?'待激活（等待服务器确认）':'旧版未绑定（PSK）');
+    $('s-fp').textContent=s.key_fingerprint||'—';
+    $('s-fw').textContent=s.firewall_backend||'—';
+    $('s-up').textContent=fmtUp(s.uptime_seconds);
+    $('s-err').textContent=s.last_error||'—';
+    $('s-err').className=s.last_error?'bad':'';
+    $('r-meta').textContent='来源：'+(s.routes_source==='sync'?'服务端同步 r'+s.routes_rev+'（'+s.routes_synced_at+'）':(s.routes_source==='static'?'静态配置':'—'));
+    $('r-list').innerHTML=(s.routes||[]).map(x=>'<span class="chip">'+esc(x)+'</span>').join('')||'<span class="sub">无</span>';
+    $('r-err').textContent=s.routes_error||'';
+    $('probes').innerHTML=(s.probes||[]).map(p=>'<div class="probe"><span>'+esc(p.target)+'</span><span class="'+(p.ok?'ok':'bad')+'">'+(p.ok?p.rtt_ms.toFixed(1)+' ms':esc(p.error||'不可达'))+' <span style="color:var(--muted);font-weight:400;font-size:11.5px">'+esc(p.checked_at)+'</span></span></div>').join('')||'<div class="sub">等待探测…</div>';
+  }catch(e){ $('h-state').className='pill bad'; $('h-state').innerHTML='<i></i>状态页离线'; }
+  try{
+    const r=await fetch('/api/logs',{cache:'no-store'});
+    const d=await r.json();
+    const el=$('logs'); const stick=el.scrollTop+el.clientHeight>=el.scrollHeight-20;
+    el.textContent=(d.lines||[]).slice(-80).join('\n')||'暂无日志';
+    if(stick)el.scrollTop=el.scrollHeight;
+  }catch(e){}
+}
+async function loadConfig(){
+  const r=await fetch('/api/config',{cache:'no-store'});
+  if(!r.ok)return;
+  const c=await r.json();
+  $('f-name').value=c.name||''; $('f-server').value=c.server||'';
+  $('f-tunnel').value=c.tunnel_ip||''; $('f-hub').value=c.hub_tun||'';
+  $('f-allow').checked=!!c.allow_lan;
+  $('f-lancidrs').value=(c.lan_cidrs||[]).join(', ');
+  $('f-srcif').value=c.srcif||''; $('f-lanif').value=c.lan_if||''; $('f-lanip').value=c.lan_ip||'';
+  $('f-routes').value=(c.routes||[]).join('\n');
+  $('f-probes').value=(c.probe_targets||[]).join(', ');
+  $('f-dns').value=c.dns_resolver||'';
+  $('f-weblisten').value=c.web_listen||'';
+  $('f-routesurl').value=c.routes_url||'';
+  $('f-acturl').value=c.activation_url||'';
+  $('f-mtu').value=c.mtu||1400; $('f-keepalive').value=c.keepalive||'10s';
+  $('f-iface').value=c.iface||'rawgre0';
+  $('f-key').placeholder=c.key_masked?('已设置 '+c.key_masked+'，留空不修改'):'';
+  $('f-acttok').placeholder=c.activation_set?'已设置，留空不修改':'未设置';
+  $('f-webpass').placeholder=c.web_password_set?'已设置，留空不修改':'可选';
+}
+const split=v=>v.split(/[,\s]+/).map(x=>x.trim()).filter(Boolean);
+async function saveConfig(){
+  const msg=$('form-msg'); msg.className='msg'; msg.textContent='保存中…';
+  const body={
+    name:$('f-name').value, server:$('f-server').value, tunnel_ip:$('f-tunnel').value, hub_tun:$('f-hub').value,
+    allow_lan:$('f-allow').checked, lan_cidrs:split($('f-lancidrs').value),
+    srcif:$('f-srcif').value, lan_if:$('f-lanif').value, lan_ip:$('f-lanip').value,
+    routes:split($('f-routes').value.replace(/\n/g,',')), probe_targets:split($('f-probes').value),
+    dns_resolver:$('f-dns').value, web_listen:$('f-weblisten').value,
+    routes_url:$('f-routesurl').value, activation_url:$('f-acturl').value,
+    mtu:parseInt($('f-mtu').value||'1400',10), keepalive:$('f-keepalive').value, iface:$('f-iface').value,
+    web_password_clear:$('f-webclear').checked
+  };
+  const key=$('f-key').value; if(key)body.key=key;
+  const pw=$('f-webpass').value; if(pw)body.web_password=pw;
+  const at=$('f-acttok').value; if(at)body.activation_token=at;
+  try{
+    const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json','X-CQGW-Request':'1'},body:JSON.stringify(body)});
+    const d=await r.json();
+    if(!r.ok||!d.ok){ msg.className='msg bad'; msg.textContent='保存失败：'+(d.error||r.status); return; }
+    msg.className='msg ok'; msg.textContent=d.message+(d.changed&&d.changed.length?'（已变更：'+d.changed.join('、')+'）':'（无变化）');
+    setTimeout(()=>{loadConfig();refresh();},1500);
+  }catch(e){ msg.className='msg bad'; msg.textContent='保存失败：'+e; }
+}
+async function action(url){
+  try{
+    const r=await fetch(url,{method:'POST',headers:{'X-CQGW-Request':'1'}});
+    const d=await r.json(); toast(d.message||(r.ok?'已执行':'失败'));
+    setTimeout(refresh,1200);
+  }catch(e){ toast('请求失败'); }
+}
+loadConfig(); refresh(); setInterval(refresh,2000);
+</script>
+</body>
+</html>

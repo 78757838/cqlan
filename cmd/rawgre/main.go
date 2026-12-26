@@ -786,7 +786,23 @@ func main() {
 			devPriv = priv
 			if *activationURL != "" && *activationTok != "" {
 				if aerr := activateDevice(*activationURL, *activationTok, priv, *deviceKey); aerr != nil {
-					log.Printf("device activation failed: %v", aerr)
+					log.Printf("device activation failed: %v (will retry in background)", aerr)
+					// The device may boot before the network is up; keep retrying
+					// until the server accepts the one-time token (marker written).
+					go func() {
+						for {
+							time.Sleep(15 * time.Second)
+							if fi, serr := os.Stat(*deviceKey + ".activated"); serr == nil && fi.Size() >= 0 {
+								return
+							}
+							if rerr := activateDevice(*activationURL, *activationTok, priv, *deviceKey); rerr != nil {
+								log.Printf("device activation retry failed: %v", rerr)
+								continue
+							}
+							log.Printf("device activation ok (%s)", *activationURL)
+							return
+						}
+					}()
 				} else {
 					log.Printf("device activation ok (%s)", *activationURL)
 				}

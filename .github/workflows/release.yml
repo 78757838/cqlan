@@ -31,7 +31,9 @@ jobs:
               go build -trimpath -ldflags "-s -w -X main.Version=${VER}" -o "stage/$arch/cqlan" ./cmd/cqlan
             env GOOS=linux GOARCH="$goarch" CGO_ENABLED=0 "$@" \
               go build -trimpath -ldflags "-s -w" -o "stage/$arch/rawgre" ./cmd/rawgre
-            tar -C "stage/$arch" -czf "dist/cqlan-${TAG}-linux-${arch}.tar.gz" cqlan rawgre
+            env GOOS=linux GOARCH="$goarch" CGO_ENABLED=0 "$@" \
+              go build -trimpath -ldflags "-s -w -X main.Version=${VER}" -o "stage/$arch/cqgw" ./cmd/cqgw
+            tar -C "stage/$arch" -czf "dist/cqlan-${TAG}-linux-${arch}.tar.gz" cqlan rawgre cqgw
           }
           build amd64 amd64
           build arm64 arm64

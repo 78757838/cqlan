@@ -50,6 +50,9 @@ func (s *Server) siteInvite(c *config.Config, site config.Site) (inv invite.Invi
 	}
 	inv.ActivationURL = portalBase(c) + "/api/activate"
 	inv.ActivationToken = tok
+	if rtok, rterr := s.st.EnsureSiteToken(site.Name); rterr == nil && rtok != "" {
+		inv.RoutesURL = portalBase(c) + "/api/routes/" + rtok
+	}
 	return inv, false, nil
 }
 

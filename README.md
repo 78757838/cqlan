@@ -67,6 +67,8 @@ cqlan site invite win-zhang --out win-zhang.cqlan
 |---|---|
 | [docs/deploy.md](docs/deploy.md) | 部署方式（bare/VM/CT/Docker/OpenWrt/云主机）、端口要求、`cqlan doctor`、卸载 |
 | [docs/server-todo.md](docs/server-todo.md) | 服务端后续待办（HTTPS、设备绑定、流量统计、后台编辑等） |
+| [docs/client-plan.md](docs/client-plan.md) | 客户端方案与落地进度（cqgw 网关内核、各平台安装包、状态页） |
+| [docs/synology.md](docs/synology.md) | 群晖 DSM 网关客户端（SPK + SSH 初始化步骤） |
 | [docs/server-config.md](docs/server-config.md) | `/etc/cqlan/server.yaml` 字段与 CLI |
 | [docs/invite-format.md](docs/invite-format.md) | `.cqlan` 邀请、`cqlan://` 链接、专属 exe 内嵌块 |
 | [docs/subscription-protocol.md](docs/subscription-protocol.md) | `/sub`、`/portal`、`/api/routes`、LAN 上报 |

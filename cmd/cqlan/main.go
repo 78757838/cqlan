@@ -811,6 +811,9 @@ func cmdSite(args []string) error {
 		}
 		inv.ActivationURL = baseURL(c) + "/api/activate"
 		inv.ActivationToken = atok
+		if rtok, rterr := st.EnsureSiteToken(s.Name); rterr == nil && rtok != "" {
+			inv.RoutesURL = baseURL(c) + "/api/routes/" + rtok
+		}
 		link, err := inv.Link()
 		if err != nil {
 			return err

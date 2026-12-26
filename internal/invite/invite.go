@@ -46,6 +46,10 @@ type Invite struct {
 	// activation_url. The token is consumed and the site is bound to that key.
 	ActivationURL   string `json:"activation_url,omitempty"`
 	ActivationToken string `json:"activation_token,omitempty"`
+	// RoutesURL is the pre-authenticated route-sync endpoint (GET, JSON):
+	// {"schema":"cqlan/routes/v1","site":...,"routes":[...],"rev":N}. Clients poll
+	// it to pick up new sites' LANs without manual route edits.
+	RoutesURL string `json:"routes_url,omitempty"`
 }
 
 // FromSite builds an invite for a configured site using the given key (hex PSK).
@@ -190,6 +194,9 @@ func (i Invite) Validate() error {
 		if !strings.HasPrefix(i.ActivationURL, "http://") && !strings.HasPrefix(i.ActivationURL, "https://") {
 			errs = append(errs, "activation_url must be http(s)")
 		}
+	}
+	if i.RoutesURL != "" && !strings.HasPrefix(i.RoutesURL, "http://") && !strings.HasPrefix(i.RoutesURL, "https://") {
+		errs = append(errs, "routes_url must be http(s)")
 	}
 	if i.MTU != 0 && (i.MTU < 1280 || i.MTU > 1500) {
 		errs = append(errs, "mtu must be 1280..1500")
