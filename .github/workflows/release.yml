@@ -41,7 +41,15 @@ jobs:
           build armv6 arm GOARM=6
           build mipsle mipsle GOMIPS=softfloat
           build mips mips GOMIPS=softfloat
-          (cd dist && sha256sum *.tar.gz > SHA256SUMS)
+          # Windows single-file client (embeds wintun.dll via go:embed)
+          env GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-s -w -X github.com/cqiot/cqlan/internal/winclient.Version=${VER}" \
+            -o dist/CQ-LAN.exe ./cmd/cqlanwin
+          # Synology SPK (amd64 + arm64 binaries)
+          sh packaging/synology/build-spk.sh --version "${VER}" \
+            --amd64-dir stage/amd64 --arm64-dir stage/arm64 \
+            --out "dist/cqlan-gateway-${VER}.spk"
+          (cd dist && sha256sum *.tar.gz CQ-LAN.exe *.spk > SHA256SUMS)
           ls -la dist
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

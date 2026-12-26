@@ -2,11 +2,15 @@
 
 CQ-LAN 通用异地组网：**服务端一键部署** + **Karing 终端订阅** + **rawgre 站点/Windows 高速通道**。
 
-- 终端（Android / iOS / macOS / Linux 桌面）：使用 [Karing](https://github.com/KaringX/karing) 导入本服务端生成的订阅链接（VLESS+REALITY，内置分流规则、品牌响应头、一键导入深链）。
-- Windows 10/11 x64：`CQ-LAN.exe` 单文件客户端（rawgre GRE/47 高速通道，支持“允许访问本地局域网”）。
-- 固定站点（OpenWrt / fnOS / Synology DSM / Linux 网关）：沿用 rawgre 客户端与 `allow_lan`。
+- **个人客户端**（手机 / 平板 / 电脑）：使用 [Karing](https://github.com/KaringX/karing) 导入本服务端生成的订阅链接（VLESS+REALITY，内置分流规则、品牌响应头、一键导入深链）。
+- **网关客户端**（把所在局域网共享进虚拟局域网，统一内核 `cqgw` + 状态页/手动配置/路由同步/一次性设备绑定）：
+  - OpenWrt：`packaging/openwrt/install-gateway-openwrt.sh`（或 ipk 规划中）
+  - 群晖 DSM：`cqlan-gateway-<ver>.spk` + SSH 一次性初始化（`packaging/synology/`）
+  - 飞牛 fnOS：`CQ-LAN-fnos-rawgrefnos-2.0.0.fpk`（应用中心手动安装，`packaging/fnos/`）
+  - Linux 通用：`scripts/install-gateway.sh`
+  - Windows 10/11 x64：`CQ-LAN.exe` 单文件（`cmd/cqlanwin`，内嵌 wintun.dll，GRE/47 + WinNAT allow_lan + 本地状态页）
 
-> 状态：服务端（CLI / 订阅 / 门户 / 管理后台 / 路由接口 / 迁移 / 准入加固 / 一次性设备绑定）已完成；**一键部署已打通**（GitHub Releases 自动构建 + Debian/Ubuntu 安装脚本 + Docker + OpenWrt 服务端）；下一步：S3 Windows 单文件客户端。
+> 状态（2026-12-26）：服务端（v0.9.0，含门户/管理后台/设备绑定/路由同步/一键部署）与各平台网关客户端均已落地并实测（OpenWrt 25.12 VM、DSM 7.2.2 实机、Debian 12 模拟 fnOS、Windows 10 真机）。待办见 `docs/server-todo.md`（HTTPS、旧站点升级绑定、备份/升级、流量统计等）。
 
 ## 目录
 
@@ -21,14 +25,20 @@ internal/web/         /sub /portal /admin /claim /api/* 服务与页面
 internal/apply/       生成 rawgre-server.conf / rawgre-up.sh / sing-box config.json
 internal/legacy/      解析旧 rawgre-server.conf 与 sing-box config.json（migrate-legacy）
 internal/state/       state.json（路由版本、站点 token、订阅统计、设备绑定、一次性领取）
-internal/wintun/      wintun.dll 纯 Go 绑定（S3 客户端用）
-docs/                 文档（部署方式、服务端配置、邀请格式、订阅协议、Windows 客户端、迁移）
+internal/gateway/     网关内核 cqgw（隧道守护/激活/路由同步/allow_lan/状态页/邀请导入）
+cmd/cqgw/             网关客户端 CLI（Linux 系各平台共用）
+internal/winclient/   Windows 客户端（raw GRE/47 + wintun + WinNAT + 状态页，内嵌 wintun.dll）
+cmd/cqlanwin/         Windows 单文件客户端入口（CQ-LAN.exe）
+internal/wintun/      wintun.dll 纯 Go 绑定
+docs/                 文档（部署方式、服务端配置、邀请格式、订阅协议、各平台客户端、迁移）
 packaging/systemd/    systemd 单元（cqlan.service、rawgre.service）
 packaging/docker/     Dockerfile + docker-compose.yml + entrypoint（host 网络 + TUN）
-packaging/openwrt/    OpenWrt 服务端一键安装（procd + fw4 + nftables）
-scripts/              install-server.sh 服务端一键安装；cqlan-route-sync.sh 站点路由同步
+packaging/openwrt/    OpenWrt 服务端一键安装 + 网关客户端安装脚本（procd + fw4 + nftables）
+packaging/synology/   群晖 DSM SPK 构建脚本 + cqgw-setup.sh
+packaging/fnos/       飞牛 fnOS fpk 源码与构建脚本
+scripts/              install-server.sh 服务端一键安装；install-gateway.sh Linux 网关客户端；cqlan-route-sync.sh
 probes/               S0 阶段 Windows GRE/allow_lan 验证程序
-.github/workflows/    ci.yml（测试+交叉编译）、release.yml（打 tag 自动发布多架构包）
+.github/workflows/    ci.yml（测试+交叉编译含 Windows）、release.yml（打 tag 自动发布多架构包 + CQ-LAN.exe + SPK）
 ```
 
 ## 服务端一键部署
@@ -68,11 +78,13 @@ cqlan site invite win-zhang --out win-zhang.cqlan
 | [docs/deploy.md](docs/deploy.md) | 部署方式（bare/VM/CT/Docker/OpenWrt/云主机）、端口要求、`cqlan doctor`、卸载 |
 | [docs/server-todo.md](docs/server-todo.md) | 服务端后续待办（HTTPS、设备绑定、流量统计、后台编辑等） |
 | [docs/client-plan.md](docs/client-plan.md) | 客户端方案与落地进度（cqgw 网关内核、各平台安装包、状态页） |
-| [docs/synology.md](docs/synology.md) | 群晖 DSM 网关客户端（SPK + SSH 初始化步骤） |
+| [docs/synology.md](docs/synology.md) | 群晖 DSM 网关客户端（SPK + SSH 初始化步骤，DSM 7.2.2 实机已验证） |
+| [docs/fnos.md](docs/fnos.md) | 飞牛 fnOS 网关客户端（2.0.0 fpk，cqgw 内核） |
+| [docs/openwrt-gateway.md](docs/openwrt-gateway.md) | OpenWrt 网关客户端脚本实测记录 |
 | [docs/server-config.md](docs/server-config.md) | `/etc/cqlan/server.yaml` 字段与 CLI |
 | [docs/invite-format.md](docs/invite-format.md) | `.cqlan` 邀请、`cqlan://` 链接、专属 exe 内嵌块 |
 | [docs/subscription-protocol.md](docs/subscription-protocol.md) | `/sub`、`/portal`、`/api/routes`、LAN 上报 |
-| [docs/windows-client.md](docs/windows-client.md) | Windows 单文件客户端与 allow_lan 设计 |
+| [docs/windows-client.md](docs/windows-client.md) | Windows 单文件客户端 `CQ-LAN.exe`（实现与实测记录） |
 | [docs/migration.md](docs/migration.md) | 现有 CT127 rawgre/sing-box 迁移映射 |
 
 ## 开发
@@ -83,7 +95,9 @@ cqlan site invite win-zhang --out win-zhang.cqlan
 go test ./...
 GOOS=linux GOARCH=amd64 go build ./cmd/cqlan
 GOOS=linux GOARCH=amd64 go build ./cmd/rawgre
-# Release 发布：推送 v* tag 即触发 GitHub Actions 构建 amd64/arm64/armv7/armv6/mipsle/mips 并发布
+GOOS=linux GOARCH=amd64 go build ./cmd/cqgw
+GOOS=windows GOARCH=amd64 go build -o CQ-LAN.exe ./cmd/cqlanwin
+# Release 发布：推送 v* tag 即触发 GitHub Actions 构建 6 架构 Linux 包、CQ-LAN.exe、SPK 并发布
 ```
 
 ## 许可证

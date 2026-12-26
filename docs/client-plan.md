@@ -112,7 +112,7 @@ cqgw version
 - [x] OpenWrt 网关安装脚本 `packaging/openwrt/install-gateway-openwrt.sh`（procd/fw4 zone/自动依赖）：OpenWrt 25.12.6 x86_64 VM 实测安装、激活绑定、路由同步、allow_lan 开关、卸载清理通过（见 docs/openwrt-gateway.md；修复 fw4 masq 与本地网段路由过滤）
 - [x] 群晖 SPK（DSM 7.2.2 实机验证）：`packaging/synology/{build-spk.sh,cqgw-setup.sh}` + `docs/synology.md`；run-as package + 一次性 SSH root setup + 受限 sudoers 规则；安装/升级/状态页/allow_lan/套件中心启停/卸载全通过
 - [ ] Linux `.deb` 打包（可选，脚本已可用）
-- [ ] Windows 单文件 `CQ-LAN.exe`（S3）
+- [x] Windows 单文件 `CQ-LAN.exe`（`cmd/cqlanwin` + `internal/winclient`，内嵌 wintun.dll）：raw socket GRE/47 + AES-GCM + RGA 设备绑定会话标签、wintun /32 + 显式路由、路由同步 + 本地重叠路由过滤、WinNAT allow_lan、状态页 Web UI/导入邀请/配置/诊断、cleanup；2026-12-26 真机实测（见 docs/windows-client.md；原生托盘未做，用本地状态页）
 - [ ] 门户 `/portal` 更新：下载列表、安装说明、版本号；下架旧 Windows zip
 - [ ] 旧站点（home/nas/fnos）升级并重新激活绑定；客户端版本上报到服务端后台
 
