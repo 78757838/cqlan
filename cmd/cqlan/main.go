@@ -85,13 +85,13 @@ Usage:
   cqlan portal set-links --link "群晖 NAS=https://192.168.9.100:5001" [--link ...]
   cqlan portal show
   cqlan user add <name> [--expires YYYY-MM-DD|RFC3339] [--quota bytes] [--routes cidr,...] [--remark text]
-                    # Karing 用户：给手机/电脑扫码接入的人，只新增使用者，不新增网段
+                    # 个人客户端（Karing）：手机/电脑扫码接入，只访问内网，不新增网段
   cqlan user sub <name> [--png out.png] [--qr]
   cqlan user disable|enable|rotate <name>
   cqlan user rm <name>
   cqlan user list
   cqlan site add <name> [--kind site|windows] [--lan-cidr cidr,...] [--tunnel-ip ip] [--allow-lan] [--routes cidr,...] [--remark text]
-                    # 内网站点：把路由器/NAS/飞牛/Windows 网关所在局域网接入组网，网段对所有用户开放
+                    # 网关客户端：把路由器/NAS/飞牛/Windows 所在局域网共享出来，网段对所有客户端开放
   cqlan site set-lan <name> <cidr[,cidr...]>
   cqlan site invite <name> [--out file.cqlan] [--embed template.exe --out out.exe] [--qr]
   cqlan site rotate-token <name>
@@ -461,7 +461,7 @@ func cmdUser(args []string) error {
 		if _, err := st.BumpRev(); err != nil {
 			return err
 		}
-		fmt.Printf("added Karing user %s\n  subscription : %s\n  karing import: %s\n", name, sub.SubscriptionURL(baseURL(c), u.Token), sub.InstallURL(baseURL(c), c, u))
+		fmt.Printf("added personal client (个人客户端) %s\n  subscription : %s\n  karing import: %s\n", name, sub.SubscriptionURL(baseURL(c), u.Token), sub.InstallURL(baseURL(c), c, u))
 		printAutoSync(c)
 	case "sub":
 		if len(pos) != 1 {
@@ -679,7 +679,7 @@ func cmdSite(args []string) error {
 		if _, err := st.EnsureSiteToken(name); err != nil {
 			return err
 		}
-		fmt.Printf("added site (内网站点) %s\n  kind       : %s\n  tunnel_ip  : %s\n  lan_cidrs  : %s\n  allow_lan  : %v\n  key_file   : %s\n", name, kind, tip, strings.Join(lan, ","), allowLAN, keyPath)
+		fmt.Printf("added gateway client (网关客户端) %s\n  kind       : %s\n  tunnel_ip  : %s\n  lan_cidrs  : %s\n  allow_lan  : %v\n  key_file   : %s\n", name, kind, tip, strings.Join(lan, ","), allowLAN, keyPath)
 		printAutoSync(c)
 		fmt.Println("next: cqlan site invite " + name + " --out " + name + ".cqlan")
 	case "rm":

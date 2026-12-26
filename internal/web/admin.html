@@ -60,6 +60,8 @@
   .tag.off{background:#fdecea;color:var(--bad)}
   .tag.lan{background:#e8f7f4;color:#087f6d}
   .tag.win{background:#e8efff;color:#1a55c9}
+  .tag.personal{background:#f3ecff;color:#6b3fd4}
+  .tag.gw{background:#e8f7f4;color:#087f6d}
   .tag.warn{background:#fff3e0;color:var(--warn)}
 
   .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:12.5px;color:var(--muted);margin-top:6px}
@@ -115,7 +117,7 @@
       <div class="logo">CQ</div>
       <div>
         <h1>{{.Brand}} · 管理后台</h1>
-        <p>Karing 用户 · 内网站点 · 邀请 · 路由 · {{.PortalURL}}</p>
+        <p>客户端（个人 / 网关）· 邀请 · 路由 · {{.PortalURL}}</p>
       </div>
     </div>
     <div class="top-actions">
@@ -128,25 +130,26 @@
   {{if .Err}}<div class="flash err">{{.Err}}</div>{{end}}
 
   <div class="stats">
-    <div class="stat"><b>{{len .Users}}</b><span>Karing 用户（手机 / 电脑扫码接入）</span></div>
-    <div class="stat"><b>{{len .Sites}}</b><span>内网站点（路由器 / NAS / 飞牛 / Windows 网关）</span></div>
+    <div class="stat"><b>{{len .Users}}</b><span>个人客户端（手机 / 电脑 Karing）</span></div>
+    <div class="stat"><b>{{len .Sites}}</b><span>网关客户端（路由器 / NAS / 飞牛 / Windows）</span></div>
     <div class="stat"><b>r{{.Rev}}</b><span>路由版本 · v{{.Version}}</span></div>
     <div class="stat"><b>{{if .AllowInternet}}允许公网出口{{else}}仅内网白名单{{end}}</b>
       <span>{{len .AllowedCIDRs}} 个可访问网段 · 限制在服务端执行</span></div>
   </div>
 
   <div class="guide">
-    <b>怎么选？</b>
-    <span><b>Karing 用户</b>：给某个人在手机 / 电脑上用 Karing 连进内网 —— 只新增一个使用者，不会多出新的内网网段。</span>
-    <span><b>内网站点</b>：把一整片局域网（家里的路由器、NAS、飞牛，或一台 Windows 网关）接入组网 —— 这个网段会对所有 Karing 用户和其他站点开放，需要在该设备上安装 CQ-LAN 客户端。</span>
+    <b>都是客户端，只是类型不同</b>
+    <span><b>个人客户端</b>（Karing）：装在手机 / 电脑上，用来「访问」内网 —— 只新增一个使用者，不提供新网段。</span>
+    <span><b>网关客户端</b>（OpenWrt 路由器 / 群晖 / 飞牛 / Windows 电脑网关）：装在能代表整个局域网的设备上，把这片局域网「共享」给所有客户端访问 —— 它的网段会自动开放给其他客户端。</span>
   </div>
 
-  <h2 class="sec"><span class="bar"></span>Karing 用户 <small>手机 / 电脑装 Karing 扫码接入 · 禁用或轮换后立即生效</small></h2>
+  <h2 class="sec"><span class="bar"></span>个人客户端 <small>手机 / 电脑安装 Karing 扫码接入 · 只访问内网，不提供网段 · 禁用或轮换后立即生效</small></h2>
   <div class="grid">
     {{range .Users}}
     <div class="card">
       <div class="card-head">
         <span class="name">{{.Name}}</span>
+        <span class="tag personal">个人客户端</span>
         {{if .Active}}<span class="tag ok">{{.Status}}</span>{{else}}<span class="tag off">{{.Status}}</span>{{end}}
         <span class="tag">{{.Expires}}</span>
         {{if .Remark}}<span class="tag">{{.Remark}}</span>{{end}}
@@ -186,28 +189,28 @@
     {{end}}
   </div>
   <details class="add">
-    <summary>+ 添加 Karing 用户（给某个人的手机 / 电脑扫码接入）</summary>
-    <p class="tip">添加后得到一条订阅链接和二维码：对方在手机上装好 Karing 后扫码即可连内网。这里只增加一个使用者，<b>不会</b>新增可访问的网段。</p>
+    <summary>+ 添加个人客户端（手机 / 电脑安装 Karing）</summary>
+    <p class="tip">添加后得到一条订阅链接和二维码：对方在手机上装好 Karing 后扫码即可连内网。个人客户端只负责「访问」，<b>不会</b>多出可访问的网段；如果要共享一片局域网，请添加下面的「网关客户端」。</p>
     <form method="post" action="/admin/action">
       <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="op" value="user.add">
       <div class="form-grid">
-        <div class="field"><label>名称（人或设备备注）*</label><input type="text" name="name" required placeholder="例如 zhangsan / 王老师手机" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,31}"></div>
+        <div class="field"><label>名称（谁在用 / 设备备注）*</label><input type="text" name="name" required placeholder="例如 zhangsan / 王老师手机" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,31}"></div>
         <div class="field"><label>到期时间（可空=长期）</label><input type="text" name="expires" placeholder="2027-12-31"></div>
         <div class="field"><label>流量配额（字节，0=不限）</label><input type="text" name="quota" placeholder="0"></div>
         <div class="field"><label>备注</label><input type="text" name="remark" placeholder="可选"></div>
         <div class="field" style="grid-column:1/-1"><label>自定义可访问网段（可空=默认全部已登记内网）</label><input type="text" name="routes" placeholder="192.168.200.0/24,192.168.88.0/24"></div>
       </div>
-      <div class="form-foot"><button class="btn primary" type="submit">添加 Karing 用户</button></div>
+      <div class="form-foot"><button class="btn primary" type="submit">添加个人客户端</button></div>
     </form>
   </details>
 
-  <h2 class="sec"><span class="bar"></span>内网站点与 Windows 网关 <small>把路由器 / NAS / 飞牛 / Windows 所在的局域网接入组网 · 增删站点会自动重启隧道（瞬断数秒）</small></h2>
+  <h2 class="sec"><span class="bar"></span>网关客户端 <small>路由器 / NAS / 飞牛 / Windows 电脑作网关 · 把所在局域网共享出来 · 增删会自动重启隧道（瞬断数秒）</small></h2>
   <div class="grid">
     {{range .Sites}}
     <div class="card">
       <div class="card-head">
         <span class="name">{{.Name}}</span>
-        <span class="tag {{if eq .KindLabel "Windows 网关"}}win{{else}}ok{{end}}">{{.KindLabel}}</span>
+        <span class="tag {{if eq .Kind "windows"}}win{{else}}gw{{end}}">{{.KindLabel}}</span>
         {{if .AllowLAN}}<span class="tag lan">允许访问本地局域网</span>{{end}}
         {{if .KeyMissing}}<span class="tag off">密钥缺失</span>{{end}}
       </div>
@@ -246,20 +249,20 @@
     {{end}}
   </div>
   <details class="add">
-    <summary>+ 添加内网站点（把一处局域网接入组网）</summary>
-    <p class="tip">添加后得到这个站点专属的邀请文件 / 二维码，拿到那台设备（路由器 / NAS / 飞牛 / Windows）上安装部署。它的网段会自动对所有 Karing 用户和其他站点开放；如果只是给某个人扫码上网，请用上面的「添加 Karing 用户」。</p>
+    <summary>+ 添加网关客户端（把一处局域网共享出来）</summary>
+    <p class="tip">添加后得到这台设备专属的邀请文件 / 二维码，拿到那台设备（路由器 / NAS / 飞牛 / Windows 电脑）上安装部署。它的网段会自动对所有个人客户端和其他网关客户端开放；如果只是某个人扫码上网，请用上面的「添加个人客户端」。</p>
     <form method="post" action="/admin/action">
       <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="op" value="site.add">
       <div class="form-grid">
-        <div class="field"><label>站点名称 *</label><input type="text" name="name" required placeholder="例如 home / nas / win-zhang" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,31}"></div>
-        <div class="field"><label>设备类型</label><select name="kind"><option value="site">固定站点（路由器 / NAS / 飞牛）</option><option value="windows">Windows 网关（电脑作网关）</option></select></div>
+        <div class="field"><label>设备名称 *</label><input type="text" name="name" required placeholder="例如 home / nas / win-zhang" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,31}"></div>
+        <div class="field"><label>设备类型</label><select name="kind"><option value="site">路由器 / NAS / 飞牛 网关</option><option value="windows">Windows 电脑网关</option></select></div>
         <div class="field"><label>这台设备所在的局域网网段（逗号分隔）</label><input type="text" name="lan_cidrs" placeholder="例如 192.168.22.0/24"></div>
         <div class="field"><label>隧道地址（可空自动分配）</label><input type="text" name="tunnel_ip" placeholder="自动从 .10 起分配"></div>
         <div class="field"><label>自定义远端网段（可空=默认全部其他内网）</label><input type="text" name="routes" placeholder="可空"></div>
         <div class="field"><label>备注</label><input type="text" name="remark" placeholder="可选"></div>
         <label class="check"><input type="checkbox" name="allow_lan" value="1" checked> 允许访问本地局域网（allow_lan）</label>
       </div>
-      <div class="form-foot"><button class="btn primary" type="submit">添加内网站点并生成邀请</button></div>
+      <div class="form-foot"><button class="btn primary" type="submit">添加网关客户端并生成邀请</button></div>
     </form>
   </details>
 

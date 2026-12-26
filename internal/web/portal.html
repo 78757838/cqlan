@@ -177,7 +177,7 @@
   </div>
   {{end}}
 
-  <h2 class="sec"><span class="bar"></span>我的设备 <small>手机 · 平板 · 电脑（通过 Karing 接入）</small></h2>
+  <h2 class="sec"><span class="bar"></span>个人客户端 <small>手机 · 平板 · 电脑安装 Karing 扫码接入，用来访问内网</small></h2>
   {{if .Users}}
   <div class="grid two">
     {{range .Users}}
@@ -218,10 +218,10 @@
     {{end}}
   </div>
   {{else}}
-  <div class="empty">还没有 Karing 用户。管理员可在管理后台「Karing 用户」里添加。</div>
+  <div class="empty">还没有个人客户端。管理员可在管理后台「个人客户端」里添加。</div>
   {{end}}
 
-  <h2 class="sec"><span class="bar"></span>内网站点与 Windows 网关 <small>路由器 / NAS / 飞牛 把所在局域网接入组网 · Windows 电脑可作网关</small></h2>
+  <h2 class="sec"><span class="bar"></span>网关客户端 <small>路由器 / NAS / 飞牛 / Windows 电脑作网关，把所在局域网共享出来</small></h2>
   {{if .Sites}}
   <div class="grid two">
     {{range .Sites}}
@@ -275,7 +275,7 @@
     {{end}}
   </div>
   {{else}}
-  <div class="empty">还没有登记内网站点。管理员可在管理后台「内网站点」里添加。</div>
+  <div class="empty">还没有网关客户端。管理员可在管理后台「网关客户端」里添加。</div>
   {{end}}
 
   <h2 class="sec"><span class="bar"></span>下载 <small>客户端与安装包</small></h2>

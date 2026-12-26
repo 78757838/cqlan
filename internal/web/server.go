@@ -358,9 +358,9 @@ func (s *Server) buildPortalData(cfg *config.Config) portalData {
 			RoutesToken: s.st.SiteToken(site.Name),
 		}
 		if site.Kind == "windows" {
-			ps.KindLabel = "Windows 网关"
+			ps.KindLabel = "网关客户端 · Windows"
 		} else {
-			ps.KindLabel = "内网站点"
+			ps.KindLabel = "网关客户端"
 		}
 		if _, err := os.Stat(site.KeyFile); err != nil {
 			ps.KeyMissing = true

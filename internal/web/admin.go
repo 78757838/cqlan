@@ -276,7 +276,7 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 				return fmt.Errorf("名称需为字母/数字/._-，最长 32 位")
 			}
 			if c.UserByName(name) != nil {
-				return fmt.Errorf("用户 %q 已存在", name)
+				return fmt.Errorf("名称 %q 已存在", name)
 			}
 			if expires != "" {
 				if _, perr := config.ParseExpires(expires); perr != nil {
@@ -297,32 +297,32 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 			})
 			return nil
 		})
-		message = "已添加 Karing 用户 " + name
+		message = "已添加个人客户端 " + name
 	case "user.disable", "user.enable":
 		cfg, err = s.mutateConfig(func(c *config.Config) error {
 			u := c.UserByName(name)
 			if u == nil {
-				return fmt.Errorf("用户 %q 不存在", name)
+				return fmt.Errorf("个人客户端 %q 不存在", name)
 			}
 			u.Disabled = op == "user.disable"
 			return nil
 		})
 		if op == "user.disable" {
-			message = "已禁用 Karing 用户 " + name
+			message = "已禁用个人客户端 " + name
 		} else {
-			message = "已启用 Karing 用户 " + name
+			message = "已启用个人客户端 " + name
 		}
 	case "user.rotate":
 		cfg, err = s.mutateConfig(func(c *config.Config) error {
 			u := c.UserByName(name)
 			if u == nil {
-				return fmt.Errorf("用户 %q 不存在", name)
+				return fmt.Errorf("个人客户端 %q 不存在", name)
 			}
 			u.UUID = config.GenerateUUID()
 			u.Token = config.GenerateToken()
 			return nil
 		})
-		message = "已轮换 Karing 用户 " + name + " 的 UUID 与订阅 token"
+		message = "已轮换个人客户端 " + name + " 的 UUID 与订阅 token"
 	case "user.rm":
 		cfg, err = s.mutateConfig(func(c *config.Config) error {
 			for i, u := range c.Users {
@@ -331,9 +331,9 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 					return nil
 				}
 			}
-			return fmt.Errorf("用户 %q 不存在", name)
+			return fmt.Errorf("个人客户端 %q 不存在", name)
 		})
-		message = "已删除 Karing 用户 " + name
+		message = "已删除个人客户端 " + name
 	case "site.add":
 		kind := r.PostFormValue("kind")
 		if kind == "" {
@@ -350,7 +350,7 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 				return fmt.Errorf("站点名称需为字母/数字/._-，最长 32 位")
 			}
 			if c.SiteByName(name) != nil {
-				return fmt.Errorf("站点 %q 已存在", name)
+				return fmt.Errorf("网关客户端 %q 已存在", name)
 			}
 			if kind != "site" && kind != "windows" {
 				return fmt.Errorf("类型只能是 site 或 windows")
@@ -382,7 +382,7 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 			})
 			return nil
 		})
-		message = "已添加内网站点 " + name + "，邀请已生成"
+		message = "已添加网关客户端 " + name + "，邀请已生成"
 		ensureSiteToken = true
 	case "site.rm":
 		keyFile := ""
@@ -396,7 +396,7 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 					return nil
 				}
 			}
-			return fmt.Errorf("站点 %q 不存在", name)
+			return fmt.Errorf("网关客户端 %q 不存在", name)
 		})
 		if err == nil {
 			if keyFile != "" && strings.HasPrefix(keyFile, filepath.Join(filepath.Dir(s.cfgPath), "keys")) {
@@ -404,13 +404,13 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 			}
 			_ = s.st.DropSiteToken(name)
 		}
-		message = "已删除内网站点 " + name
+		message = "已删除网关客户端 " + name
 	case "site.setlan":
 		lan := splitList(r.PostFormValue("lan_cidrs"))
 		cfg, err = s.mutateConfig(func(c *config.Config) error {
 			site := c.SiteByName(name)
 			if site == nil {
-				return fmt.Errorf("站点 %q 不存在", name)
+				return fmt.Errorf("网关客户端 %q 不存在", name)
 			}
 			for _, rt := range lan {
 				if !validCIDR(rt) {
@@ -420,14 +420,14 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 			site.LANCIDRs = config.DedupCIDRs(lan)
 			return nil
 		})
-		message = "已更新内网站点 " + name + " 的局域网网段"
+		message = "已更新网关客户端 " + name + " 的局域网网段"
 	case "site.rotatetoken":
 		if c.SiteByName(name) == nil {
 			err = fmt.Errorf("站点 %q 不存在", name)
 			break
 		}
 		_, err = s.st.RotateSiteToken(name)
-		message = "已轮换内网站点 " + name + " 的路由同步 token"
+		message = "已轮换网关客户端 " + name + " 的路由同步 token"
 	default:
 		err = fmt.Errorf("未知操作 %q", op)
 	}
@@ -581,6 +581,7 @@ type adminUser struct {
 
 type adminSite struct {
 	Name        string
+	Kind        string
 	KindLabel   string
 	TunnelIP    string
 	AllowLAN    bool
@@ -669,10 +670,11 @@ func (s *Server) buildAdminData(c *config.Config, r *http.Request) adminData {
 			LANCIDRs: site.LANCIDRs, Routes: c.EffectiveSiteRoutes(site),
 			Token: s.st.SiteToken(site.Name),
 		}
+		as.Kind = site.Kind
 		if site.Kind == "windows" {
-			as.KindLabel = "Windows 网关"
+			as.KindLabel = "网关客户端 · Windows"
 		} else {
-			as.KindLabel = "内网站点"
+			as.KindLabel = "网关客户端"
 		}
 		if _, err := os.Stat(site.KeyFile); err != nil {
 			as.KeyMissing = true
