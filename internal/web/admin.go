@@ -432,6 +432,7 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 		err = fmt.Errorf("未知操作 %q", op)
 	}
 	if err != nil {
+		log.Printf("admin: op=%s name=%s result=error err=%q", op, name, err.Error())
 		fail(err.Error())
 		return
 	}
@@ -448,6 +449,7 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 			message += "；" + strings.Join(rep.Messages, "；")
 		}
 	}
+	log.Printf("admin: op=%s name=%s result=ok msg=%q", op, name, message)
 	flash(message)
 }
 
