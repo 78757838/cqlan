@@ -54,14 +54,14 @@ cqlan://v1/eyJzY2hlbWEiOiJjcWxhbi9pbnZpdGUvdjEiLCJraW5kIjoid2luZG93cyIsIm5hbWUiO
 
 ```
 [ original CQ-LAN.exe bytes ]
-[ magic "CQLANEMB1"  8 bytes ]
-[ payload_len        uint32 little-endian ]
+[ magic "CQLANEMB1"  9 bytes ]
 [ payload            JSON bytes（与 .cqlan 相同） ]
+[ payload_len        uint32 little-endian ]
 [ sha256(payload)    32 bytes ]
-total tail = 8 + 4 + len + 32
+total tail = 9 + len + 4 + 32
 ```
 
-- 客户端启动时读取文件末尾：先读 32B sha256、4B 长度、8B magic；校验 magic、长度合理（≤64KB）且 sha256 一致后解析 JSON；失败则忽略并进入“导入邀请”界面。
+- 客户端启动时读取文件末尾：先读末尾 32B sha256、再读 4B 长度（位于 sha256 之前）、按长度定位倒数第 3 段的 payload、再校验其前的 9B magic；校验 magic、长度合理（≤64KB）且 sha256 一致后解析 JSON；失败则忽略并进入“导入邀请”界面。
 - 服务端模板 exe 位于 `/var/lib/cqlan/templates/CQ-LAN.exe`（也可 `cqlan site invite --embed --template <path>` 指定）。
 - 签名说明：追加数据会破坏 Authenticode 签名，当前发布为未签名绿色 exe（SmartScreen 提示“更多信息→仍要运行”）。若后续签名，则应先 embed 再签名，客户端读取签名后的文件末尾时不受影响（签名附加在尾部会改变块位置——需实际测试；暂按未签名实现）。
 

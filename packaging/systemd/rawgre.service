@@ -1,0 +1,14 @@
+[Unit]
+Description=CQ-LAN rawgre multi-peer userspace GRE(proto47) tunnel server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/rawgre -mode server -iface rawgre0 -srcif eth0 -peers-config /etc/rawgre-server.conf -keepalive 10s
+ExecStartPost=/usr/local/bin/rawgre-up.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

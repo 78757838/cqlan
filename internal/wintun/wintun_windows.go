@@ -56,17 +56,17 @@ func Load(path string) error {
 		return fmt.Errorf("load wintun dll %q: %w", path, err)
 	}
 	procs := map[string]**syscall.LazyProc{
-		"WintunCreateAdapter":     &procCreateAdapter,
-		"WintunOpenAdapter":       &procOpenAdapter,
-		"WintunCloseAdapter":      &procCloseAdapter,
-		"WintunStartSession":      &procStartSession,
-		"WintunEndSession":        &procEndSession,
-		"WintunGetReadWaitEvent":  &procGetReadWait,
-		"WintunReceivePacket":     &procReceivePacket,
+		"WintunCreateAdapter":        &procCreateAdapter,
+		"WintunOpenAdapter":          &procOpenAdapter,
+		"WintunCloseAdapter":         &procCloseAdapter,
+		"WintunStartSession":         &procStartSession,
+		"WintunEndSession":           &procEndSession,
+		"WintunGetReadWaitEvent":     &procGetReadWait,
+		"WintunReceivePacket":        &procReceivePacket,
 		"WintunReleaseReceivePacket": &procReleasePacket,
-		"WintunAllocateSendPacket": &procAllocSend,
-		"WintunSendPacket":        &procSendPacket,
-		"WintunGetAdapterLUID":    &procGetAdapterLUID,
+		"WintunAllocateSendPacket":   &procAllocSend,
+		"WintunSendPacket":           &procSendPacket,
+		"WintunGetAdapterLUID":       &procGetAdapterLUID,
 	}
 	for name, p := range procs {
 		pr := d.NewProc(name)

@@ -10,7 +10,7 @@ type Adapter struct{}
 
 type Session struct{}
 
-func Load(path string) error                 { return ErrUnsupported }
+func Load(path string) error { return ErrUnsupported }
 func CreateAdapter(name, tunnelType string, guid *GUID) (*Adapter, error) {
 	return nil, ErrUnsupported
 }

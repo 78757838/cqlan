@@ -1,0 +1,14 @@
+[Unit]
+Description=CQ-LAN subscription portal & management API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/cqlan serve --config /etc/cqlan/server.yaml
+Restart=always
+RestartSec=2
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
