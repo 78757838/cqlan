@@ -216,6 +216,8 @@ resolve_tag() {
     if [ -z "$tag" ]; then
       tag="$(curl -sSI -m 20 -o /dev/null -w '%{redirect_url}' "https://github.com/$REPO/releases/latest" 2>/dev/null | sed 's#.*/tag/##' || true)"
     fi
+  elif have wget; then
+    tag="$(wget -q -T 20 -O - "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1 || true)"
   fi
   echo "${tag:-v0.7.0}"
 }
