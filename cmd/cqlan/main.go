@@ -131,6 +131,9 @@ func statePathFor(cfgPath string) string {
 	if p := os.Getenv("CQLAN_STATE"); p != "" {
 		return p
 	}
+	if c, err := config.Load(cfgPath); err == nil && c.StatePath != "" {
+		return c.StatePath
+	}
 	return state.DefaultPath(cfgPath)
 }
 
@@ -1239,6 +1242,8 @@ func setConfigValue(c *config.Config, key, val string) error {
 		c.PortalURL = val
 	case "public_host":
 		c.PublicHost = val
+	case "state_path":
+		c.StatePath = val
 	default:
 		return fmt.Errorf("key %q is not settable via CLI (edit %s directly)", key, config.DefaultConfigPath)
 	}

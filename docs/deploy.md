@@ -97,6 +97,8 @@ curl -fsSL .../install-server.sh | sudo bash -s -- --domain vpn.example.com --po
 - 云安全组 / 防火墙放行入站：`TCP 443`（或你改的 `vless.listen`）、`TCP 8088`（门户）、`协议 47`（仅启用 rawgre 时）。
 - 公网直接暴露 8088 时，请务必 `--portal-password` 或安装后立刻 `cqlan portal set-password`。
 - 建议给域名配 HTTPS 反向代理（Caddy/Nginx）后再对外暴露门户。
+- 下载缓慢/受限时：脚本支持通过环境变量使用代理（`HTTPS_PROXY=...`），或 `SINGBOX_URL=<自建镜像地址>` 覆盖 sing-box 下载地址；离线部署可把 `cqlan`、`rawgre`、`sing-box` 放进同一目录后用 `--local-dir`。
+- 443 被其他服务（nginx 等）占用时安装会失败在 sing-box 启动；可用 `cqlan config set vless.listen 0.0.0.0:18443 && cqlan config set vless.public_port 18443` 后重跑安装脚本。
 
 ## 3. Docker
 
@@ -121,26 +123,31 @@ docker compose -f packaging/docker/docker-compose.yml up -d --build
 适用于 x86 软路由或带 USB/足够闪存的 ARM 路由器（OpenWrt 23.05+ / 25.x，fw4 + procd）。
 
 ```bash
-# 把 packaging/openwrt/install-openwrt.sh 和（可选）本地编译的 cqlan/rawgre 上传到路由器 /tmp
+# 把 packaging/openwrt/install-openwrt.sh 和（可选）本地编译的 cqlan/rawgre/sing-box(musl) 上传到路由器 /tmp/dist
 scp packaging/openwrt/install-openwrt.sh root@192.168.1.1:/tmp/
 sh /tmp/install-openwrt.sh --domain vpn.example.com --portal-url http://vpn.example.com:8088
+# 或离线：sh /tmp/install-openwrt.sh --domain ... --local-dir /tmp/dist
 ```
 
 脚本会：
 
-1. 通过 `opkg print-architecture` 识别架构（amd64 / arm64 / armv7 / mipsle / mips）
-2. 安装 `kmod-tun`、`ip-full`，按需下载 `sing-box`（musl 静态版）
+1. 识别架构（`opkg print-architecture` 或 OpenWrt 25.12+ 的 `apk --print-arch`：amd64 / arm64 / armv7 / mipsle / mips）
+2. 安装 `kmod-tun`、`ip-full`（自动适配 opkg 与 25.12 起的 apk），按需下载 `sing-box`（musl 静态版）
 3. 自动探测 WAN 接口（默认路由网卡）与 LAN 网段，生成 `/etc/cqlan/server.yaml`（state 在 `/etc/cqlan/state.json`，下载目录 `/etc/cqlan/downloads`，不受 `/var` tmpfs 影响）
 4. 写入 procd 服务 `/etc/init.d/{rawgre,singbox,cqlan}` 并设为开机自启
 5. `rawgre-up.sh` 使用 **nftables 独立表**（`ip cqlan-nat` / `inet cqlan-fwd`）做 SNAT 与转发放行，不依赖 iptables，也不改 fw4 主表
 6. 通过 uci 在 `wan` 区域自动放行：门户 TCP、VLESS TCP、GRE 协议
-7. `cqlan apply --write` 并启动全部服务
+7. `cqlan apply --write` 并启动全部服务；之后 `cqlan user/site` 变更会自动通过 `/etc/init.d/* restart` 生效
+8. **443 端口避让**：OpenWrt 的 LuCI/uhttpd 默认占用 TCP 443，脚本检测到被占用会自动把 VLESS 改到 **18443**（`vless.listen` / `vless.public_port` 与防火墙规则同步更新）；也可用 `--vless-port` 指定端口
 
 注意：
 
 - 路由器本身作为服务端时，**不需要**再做端口映射；但如果路由器上游还有光猫/ISP NAT，仍需在上游把对应端口/协议 47 放过来。
-- 资源：三个进程常驻约 40–80MB 内存；请确认路由器有足够 overlay 空间（sing-box + cqlan + rawgre 约 50MB）。闪存/内存紧张的路由器不建议同时跑 VLESS，可加 `--skip-vless` 只跑 rawgre，或改用旁路 CT/小主机。
+- 持久化：OpenWrt 的 `/var` 是 tmpfs，脚本会把 `state_path` 设为 `/etc/cqlan/state.json`，下载目录设为 `/etc/cqlan/downloads`，重启不丢站点 token / 设备绑定。
+- 资源：三个进程常驻约 40–80MB 内存；**磁盘**方面 sing-box 官方二进制约 93MB，加上 cqlan + rawgre 约 14MB，根分区至少需要约 110MB 可用空间。OpenWrt 官方 x86 ext4 镜像默认根分区仅 104MB（放不下 VLESS），需扩容或改用 `--skip-vless` 只跑 rawgre 网关隧道；16MB/128MB 闪存的路由器不适合同时跑 VLESS，建议旁路 CT/小主机。
 - 卸载：`sh /tmp/install-openwrt.sh --uninstall [--purge]`（会停止并移除服务、二进制与 `cqlan_*` 防火墙规则）。
+
+**已在 OpenWrt 25.12.7 x86_64（VM，fw4 + nftables + procd）实测**：安装脚本自动装 `kmod-tun`/`ip-full`、识别 443 被 uhttpd 占用改 18443、生成 `/etc/init.d/{rawgre,singbox,cqlan}` 与 nft 表 `ip cqlan-nat` / `inet cqlan-fwd`、fw4 放行 8088/18443/gre；`cqlan doctor` 全绿；Karing 订阅经 VLESS 访问服务器本机门户与 88 网段成功、外网被拒；rawgre 客户端（CT）与 OpenWrt 服务端建立 GRE 隧道，服务端 ping 客户端隧道 IP 100.100.100.10 成功。
 
 ## 5. 安装后检查
 

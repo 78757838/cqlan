@@ -27,11 +27,12 @@ const (
 // Config is the root of /etc/cqlan/server.yaml.
 type Config struct {
 	Version    int            `yaml:"version"`
-	PublicHost string         `yaml:"public_host"` // host/IP clients use to reach VLESS + rawgre
-	PortalURL  string         `yaml:"portal_url"`  // base URL of the portal (for links, QR codes, downloads)
-	TunnelCIDR string         `yaml:"tunnel_cidr"` // default 100.100.100.0/24
-	TunnelIP   string         `yaml:"tunnel_ip"`   // server tunnel address, default 100.100.100.1
-	LocalCIDRs []string       `yaml:"local_cidrs"` // LANs directly attached to the server host (excluded from rawgre routes)
+	PublicHost string         `yaml:"public_host"`          // host/IP clients use to reach VLESS + rawgre
+	PortalURL  string         `yaml:"portal_url"`           // base URL of the portal (for links, QR codes, downloads)
+	TunnelCIDR string         `yaml:"tunnel_cidr"`          // default 100.100.100.0/24
+	TunnelIP   string         `yaml:"tunnel_ip"`            // server tunnel address, default 100.100.100.1
+	StatePath  string         `yaml:"state_path,omitempty"` // runtime state.json (default /var/lib/cqlan/state.json; OpenWrt: /etc/cqlan/state.json)
+	LocalCIDRs []string       `yaml:"local_cidrs"`          // LANs directly attached to the server host (excluded from rawgre routes)
 	Rawgre     RawgreConfig   `yaml:"rawgre"`
 	VLESS      VLESSConfig    `yaml:"vless"`
 	DNS        DNSConfig      `yaml:"dns"`

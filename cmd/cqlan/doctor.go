@@ -201,7 +201,8 @@ func runDoctor(c *config.Config, cfgPath string) []doctorCheck {
 		} else {
 			add("sing-box config", "fail", c.VLESS.ConfigPath+" 不存在（cqlan apply --write）")
 		}
-		if procRunning("sing-box") {
+		sbRunning := procRunning("sing-box")
+		if sbRunning {
 			add("process sing-box", "ok", "sing-box 正在运行")
 		} else {
 			add("process sing-box", "fail", "sing-box 未在运行")
@@ -214,9 +215,14 @@ func runDoctor(c *config.Config, cfgPath string) []doctorCheck {
 			conn, derr := net.DialTimeout("tcp", net.JoinHostPort(probeHost, port), 2*time.Second)
 			if derr == nil {
 				conn.Close()
-				add("vless listen", "ok", net.JoinHostPort(probeHost, port)+" 可连接")
-			} else {
+			}
+			switch {
+			case derr != nil:
 				add("vless listen", "fail", fmt.Sprintf("%s 无监听: %v", net.JoinHostPort(probeHost, port), derr))
+			case !sbRunning:
+				add("vless listen", "fail", fmt.Sprintf("端口 %s 有程序在监听但不是 sing-box（可能被 LuCI/uhttpd/nginx 占用）；改端口: cqlan config set vless.listen 0.0.0.0:18443 && cqlan config set vless.public_port 18443", port))
+			default:
+				add("vless listen", "ok", net.JoinHostPort(probeHost, port)+" 可连接")
 			}
 		}
 	}

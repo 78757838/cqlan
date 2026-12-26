@@ -38,7 +38,7 @@ probes/               S0 阶段 Windows GRE/allow_lan 验证程序
 | Debian / Ubuntu（裸机、VM、LXC 容器） | `curl -fsSL https://raw.githubusercontent.com/78757838/cqlan/main/scripts/install-server.sh \| sudo bash -s -- --domain vpn.example.com --portal-password '强口令'` |
 | 云服务器 / VPS 仅 VLESS（无需 GRE/47） | 同上加 `--skip-rawgre` |
 | Docker | `docker compose -f packaging/docker/docker-compose.yml up -d --build` |
-| OpenWrt 路由器作服务端 | `sh packaging/openwrt/install-openwrt.sh --domain vpn.example.com`（上传到路由器执行） |
+| OpenWrt 路由器作服务端 | `sh packaging/openwrt/install-openwrt.sh --domain vpn.example.com`（上传到路由器执行；支持 25.12 `apk` 与旧版 `opkg`，443 被 LuCI 占用时自动改用 18443） |
 
 安装脚本会自动下载对应架构的 `cqlan` + `rawgre`（GitHub Releases）、安装 `sing-box`、探测网卡、生成 systemd（或 procd）服务、写配置、开防火墙并启动；已有旧配置自动迁移。详见 [docs/deploy.md](docs/deploy.md)。
 

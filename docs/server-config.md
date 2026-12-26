@@ -118,3 +118,9 @@ portal:
   `/portal*`、`/api/status` 对非内网来源强制要求 HTTP Basic 认证（`portal.username` + `portal.password_sha256`，用 `cqlan portal set-password` 设置）；
   未设置口令时公网只能访问 `/sub/<token>`、`/api/routes/<site-token>`、`/healthz`、`/downloads/*`。
 - 修改配置可用 `cqlan apply`：热更新订阅与路由；需要重启 sing-box/rawgre 时会自行平滑重启。
+
+### 运行状态文件
+
+- `state_path`（顶层字段，可选）：`state.json` 位置。默认 `/var/lib/cqlan/state.json`（或与配置文件同目录当 `--config` 指向非默认路径时）。
+- OpenWrt 的 `/var` 是 tmpfs，安装脚本会写入 `state_path: /etc/cqlan/state.json`，保证站点 token、一次性领取、设备绑定在重启后不丢；`rawgre -state` 与 `cqlan` 均读取该路径。
+- 可用 `cqlan config get state_path` / `cqlan config set state_path /path/state.json` 查看与修改。

@@ -229,18 +229,29 @@ func writeIfChanged(path string, data []byte, mode os.FileMode) (changed bool, e
 	return true, nil
 }
 
-// RestartService runs `systemctl restart <unit>`; it is a no-op returning an
-// error when systemctl is unavailable.
+// RestartService restarts a managed service: `systemctl restart <unit>` on
+// systemd hosts, or `/etc/init.d/<unit> restart` (OpenWrt procd, where
+// sing-box is installed as "singbox") when systemd is absent.
 func RestartService(unit string) error {
-	path, err := exec.LookPath("systemctl")
-	if err != nil {
-		return fmt.Errorf("systemctl not found")
+	if path, err := exec.LookPath("systemctl"); err == nil {
+		out, err := exec.Command(path, "restart", unit).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("systemctl restart %s: %v: %s", unit, err, strings.TrimSpace(string(out)))
+		}
+		return nil
 	}
-	out, err := exec.Command(path, "restart", unit).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("systemctl restart %s: %v: %s", unit, err, strings.TrimSpace(string(out)))
+	candidates := []string{unit, strings.ReplaceAll(unit, "-", "")}
+	for _, name := range candidates {
+		script := "/etc/init.d/" + name
+		if fi, err := os.Stat(script); err == nil && !fi.IsDir() {
+			out, err := exec.Command(script, "restart").CombinedOutput()
+			if err != nil {
+				return fmt.Errorf("%s restart: %v: %s", script, err, strings.TrimSpace(string(out)))
+			}
+			return nil
+		}
 	}
-	return nil
+	return fmt.Errorf("systemctl not found and no /etc/init.d/%s script", unit)
 }
 
 // SyncSingBox regenerates the managed sing-box config and restarts sing-box
