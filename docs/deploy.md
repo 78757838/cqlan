@@ -1,0 +1,167 @@
+# 部署方式与平台支持
+
+CQ-LAN 服务端由三个进程组成（都可单机同机运行，资源占用很低，1 核 1G 内存 / 4G 磁盘足够）：
+
+| 进程 | 作用 | 依赖 |
+|---|---|---|
+| `cqlan` | 管理 CLI + Web 门户 `/portal`、管理后台 `/admin`、订阅 `/sub`、路由接口 `/api/routes` | 纯 Go 静态二进制 |
+| `rawgre` | 网关客户端（路由器 / NAS / 飞牛 / Windows）隧道服务端，GRE/47 + AES-256-GCM + Ed25519 设备绑定 | Linux、TUN、raw socket、iptables 或 nftables |
+| `sing-box` | 个人客户端（Karing）VLESS+REALITY 入口 | 官方二进制 |
+
+## 支持矩阵
+
+| 形态 | 安装方式 | 状态 | 说明 |
+|---|---|---|---|
+| Debian / Ubuntu 裸机或 VM（systemd） | `scripts/install-server.sh` | ✅ 支持 | x86_64 / arm64 / armv7 / armv6 / mipsle / mips |
+| Proxmox LXC 容器（CT） | 在 CT 内跑同一安装脚本 | ✅ 支持（现网 CT127） | 需给 CT 挂载 `/dev/net/tun`，见下 |
+| 公网云服务器 / VPS | 同一安装脚本 | ✅ 支持 | 需放行 TCP + GRE 协议 47；仅 VLESS 时用 `--skip-rawgre` |
+| Docker / Compose | `packaging/docker/` | ✅ 支持 | `network_mode: host` + `/dev/net/tun` + `NET_ADMIN/NET_RAW` |
+| OpenWrt 路由器作服务端 | `packaging/openwrt/install-openwrt.sh` | ✅ 支持（procd + fw4） | 需 `kmod-tun`、`ip-full`、nftables；自动加 WAN 放行规则 |
+| Windows / macOS 作服务端 | — | ❌ 不支持 | `rawgre` 仅 Linux；客户端另说 |
+
+支持的 CPU 架构：`amd64`、`arm64`、`armv7`、`armv6`、`mipsle`、`mips`（Release 提供对应 `cqlan-<tag>-linux-<arch>.tar.gz`，sing-box 另支持 mips64le 等见官方发布）。
+
+## 网络前提（重要）
+
+| 通道 | 需要的入站 | 备注 |
+|---|---|---|
+| 个人客户端 Karing（VLESS+REALITY） | TCP 443（或 `vless.listen` 端口；经路由器映射时是 `vless.public_port`） | 只要 TCP，云服务器/VPS 最省事 |
+| 网关客户端（rawgre） | **IP 协议 47（GRE）** | 很多云厂商、部分宽带会拦 proto 47；被拦时只能用 `--skip-rawgre`（只提供 Karing 接入） |
+| 门户 / 管理后台 | TCP 8088（可映射成其他公网端口） | 可选；手机 Karing 外网刷新订阅需要 |
+
+- 服务端有**公网 IP**（云主机 / 公网 VPS）：在云安全组 / 防火墙上放行上述入站即可，**不需要端口映射**。
+- 服务端在**路由器 / NAT 后面**（家庭宽带、机房内网）：需要在路由器把 `TCP 18443 → 服务器:443`、`协议 47 → 服务器`、`TCP 18088 → 服务器:8088` 映射过去（CT127 现网就是这样），并配置 DDNS。
+- 目前没有 TCP/UDP 封装回退：proto 47 不通的环境，网关客户端无法上线。
+
+## 1. Debian / Ubuntu 一键安装（裸机、VM、CT）
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/78757838/cqlan/main/scripts/install-server.sh | sudo bash -s -- \
+     --domain vpn.example.com --portal-url http://vpn.example.com:8088 --portal-password '换成强口令'
+```
+
+安装脚本会完成：
+
+1. 按 CPU 架构从 GitHub Releases 下载并安装 `cqlan`、`rawgre`（`/usr/local/bin`）
+2. 自动补齐缺失依赖（`iproute2`、`iptables` 或 `nftables`、`curl`、`ca-certificates`）
+3. 下载安装 `sing-box`（VLESS 开启且缺失时，默认 1.14.9，可用 `--singbox-version`）
+4. 初始化 `/etc/cqlan/server.yaml`（检测到旧 `rawgre-server.conf` + `sing-box/config.json` 时自动 `migrate-legacy`，保留 UUID/REALITY/站点密钥）；自动探测默认路由网卡作为 `rawgre.srcif`
+5. 按配置生成 `/etc/systemd/system/{cqlan,rawgre,sing-box}.service`
+6. `cqlan apply --write` 写出 peers 配置、`rawgre-up.sh`、sing-box 配置并启动服务
+7. 若 `ufw` / `firewalld` 处于启用状态，自动放行门户端口、VLESS 端口、GRE 协议；否则给出提示
+8. 检查 `/dev/net/tun`、iptables/nft；LXC 缺 tun 时给出需在宿主机添加的两行配置
+
+常用参数：
+
+```text
+--skip-rawgre           只跑 VLESS（不需要 proto47 / TUN，适合云主机、纯 Karing 用户）
+--skip-vless            只跑 rawgre 网关隧道（不装 sing-box）
+--srcif IFACE           指定 rawgre 外网网卡（默认自动探测默认路由网卡）
+--portal-password PW    安装时直接设置门户/后台口令
+--local-dir DIR         离线安装：使用本地已编译的 cqlan / rawgre
+--version VER           指定 Release 版本（默认 latest）
+--uninstall [--purge]   卸载（--purge 同时删除 /etc/cqlan 与 /var/lib/cqlan）
+```
+
+安装完成后自检、配置口令与客户端：
+
+```bash
+cqlan doctor
+cqlan portal set-password && systemctl restart cqlan
+cqlan user add zhangsan
+cqlan site add home --lan-cidr 192.168.1.0/24 --allow-lan
+```
+
+### Proxmox LXC（CT）额外配置
+
+非特权 CT 需要把 `/dev/net/tun` 挂进来（`/etc/pve/lxc/<id>.conf`）：
+
+```
+features: nesting=1
+lxc.cgroup2.devices.allow: c 10:200 rwm
+lxc.mount.entry: /dev/net/tun dev/net/tun none bind,optional,create=file
+```
+
+然后重启 CT，在 CT 内执行上面的安装脚本即可（CT127 即此配置）。容器内天然拥有独立的网络命名空间，iptables / 路由 / TUN 都可用，无需 privileged。
+
+## 2. 云服务器 / VPS 公网直连
+
+```bash
+# 只提供 Karing 个人客户端（最省事，只要 TCP 443 与门户端口）
+curl -fsSL .../install-server.sh | sudo bash -s -- --domain vpn.example.com --skip-rawgre
+
+# 同时提供网关客户端（需要在云安全组放行 IP 协议 47）
+curl -fsSL .../install-server.sh | sudo bash -s -- --domain vpn.example.com --portal-url http://vpn.example.com:8088
+```
+
+- 云安全组 / 防火墙放行入站：`TCP 443`（或你改的 `vless.listen`）、`TCP 8088`（门户）、`协议 47`（仅启用 rawgre 时）。
+- 公网直接暴露 8088 时，请务必 `--portal-password` 或安装后立刻 `cqlan portal set-password`。
+- 建议给域名配 HTTPS 反向代理（Caddy/Nginx）后再对外暴露门户。
+
+## 3. Docker
+
+```bash
+# 仓库根目录
+docker compose -f packaging/docker/docker-compose.yml up -d --build
+```
+
+要求：
+
+- `network_mode: host`（sing-box 443、cqlan 8088、rawgre proto 47 都直接用宿主机网络）
+- `cap_add: NET_ADMIN, NET_RAW`
+- `devices: /dev/net/tun:/dev/net/tun`（`CQLAN_SKIP_RAWGRE=1` 时不需要）
+- 持久化卷：`/etc/cqlan`（配置/密钥）、`/var/lib/cqlan`（state/下载）、`/etc/sing-box`
+
+首次启动可用环境变量初始化：`CQLAN_DOMAIN`、`CQLAN_PORTAL_URL`、`CQLAN_SRCIF`、`CQLAN_LOCAL_CIDR`、`CQLAN_PORTAL_PASSWORD`、`CQLAN_SKIP_RAWGRE`、`CQLAN_SKIP_VLESS`。也可以挂载已有 `/etc/cqlan/server.yaml` 直接启动。
+
+容器内管理命令：`docker exec cqlan-server cqlan status`、`docker exec cqlan-server cqlan user add ...`。
+
+## 4. OpenWrt 路由器作服务端
+
+适用于 x86 软路由或带 USB/足够闪存的 ARM 路由器（OpenWrt 23.05+ / 25.x，fw4 + procd）。
+
+```bash
+# 把 packaging/openwrt/install-openwrt.sh 和（可选）本地编译的 cqlan/rawgre 上传到路由器 /tmp
+scp packaging/openwrt/install-openwrt.sh root@192.168.1.1:/tmp/
+sh /tmp/install-openwrt.sh --domain vpn.example.com --portal-url http://vpn.example.com:8088
+```
+
+脚本会：
+
+1. 通过 `opkg print-architecture` 识别架构（amd64 / arm64 / armv7 / mipsle / mips）
+2. 安装 `kmod-tun`、`ip-full`，按需下载 `sing-box`（musl 静态版）
+3. 自动探测 WAN 接口（默认路由网卡）与 LAN 网段，生成 `/etc/cqlan/server.yaml`（state 在 `/etc/cqlan/state.json`，下载目录 `/etc/cqlan/downloads`，不受 `/var` tmpfs 影响）
+4. 写入 procd 服务 `/etc/init.d/{rawgre,singbox,cqlan}` 并设为开机自启
+5. `rawgre-up.sh` 使用 **nftables 独立表**（`ip cqlan-nat` / `inet cqlan-fwd`）做 SNAT 与转发放行，不依赖 iptables，也不改 fw4 主表
+6. 通过 uci 在 `wan` 区域自动放行：门户 TCP、VLESS TCP、GRE 协议
+7. `cqlan apply --write` 并启动全部服务
+
+注意：
+
+- 路由器本身作为服务端时，**不需要**再做端口映射；但如果路由器上游还有光猫/ISP NAT，仍需在上游把对应端口/协议 47 放过来。
+- 资源：三个进程常驻约 40–80MB 内存；请确认路由器有足够 overlay 空间（sing-box + cqlan + rawgre 约 50MB）。闪存/内存紧张的路由器不建议同时跑 VLESS，可加 `--skip-vless` 只跑 rawgre，或改用旁路 CT/小主机。
+- 卸载：`sh /tmp/install-openwrt.sh --uninstall [--purge]`（会停止并移除服务、二进制与 `cqlan_*` 防火墙规则）。
+
+## 5. 安装后检查
+
+```bash
+cqlan doctor
+```
+
+输出逐项检查（✅ 正常 / ⚠️ 提示 / ❌ 失败）：
+
+- 配置校验
+- `cqlan` 进程与门户 `/healthz`
+- `rawgre` 二进制、进程、`/dev/net/tun`、`ip_forward`、NAT 后端（iptables 或 nft）、peers 配置、up 脚本、隧道网卡与 IP、站点路由
+- `sing-box` 二进制、配置、`sing-box check` 语法、进程、监听端口
+- 下载目录
+
+`cqlan doctor --json` 可供脚本消费；有任何 ❌ 时退出码非 0。
+
+## 6. 卸载
+
+```bash
+# Debian / Ubuntu
+curl -fsSL .../install-server.sh | sudo bash -s -- --uninstall          # 保留 /etc/cqlan 与 state
+curl -fsSL .../install-server.sh | sudo bash -s -- --uninstall --purge  # 一并删除配置/密钥/状态
+```

@@ -82,8 +82,13 @@ func TestRenderUpScript(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, s)
 		}
 	}
-	if strings.Contains(s, "192.168.88.0/24") {
-		t.Errorf("local CIDR must not be routed into rawgre0:\n%s", s)
+	for _, forbid := range []string{"ip route replace 192.168.88", "nat -s 192.168.88", "fwd -s 192.168.88"} {
+		if strings.Contains(s, forbid) {
+			t.Errorf("local CIDR must not be routed/NATed into rawgre0 (%q):\n%s", forbid, s)
+		}
+	}
+	if !strings.Contains(s, "nft add rule inet cqlan-fwd forward ip saddr 192.168.88.0/24 accept") {
+		t.Errorf("nft fallback should accept local LAN forwarding: %s", s)
 	}
 	if strings.Contains(s, "10.9.0.0/16") {
 		t.Errorf("disabled site LAN must not be routed:\n%s", s)

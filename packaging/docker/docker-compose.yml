@@ -1,0 +1,36 @@
+# CQ-LAN server, Docker Compose example
+# Usage (from repository root):
+#   docker compose -f packaging/docker/docker-compose.yml up -d --build
+# Notes:
+#   - network_mode: host is required (sing-box :443, cqlan :8088, rawgre proto 47)
+#   - rawgre needs /dev/net/tun and NET_ADMIN + NET_RAW (set CQLAN_SKIP_RAWGRE=1 for VLESS-only)
+services:
+  cqlan:
+    build:
+      context: ../..
+      dockerfile: packaging/docker/Dockerfile
+    image: cqlan-server:latest
+    container_name: cqlan-server
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - cqlan-etc:/etc/cqlan
+      - cqlan-state:/var/lib/cqlan
+      - cqlan-singbox:/etc/sing-box
+    environment:
+      CQLAN_DOMAIN: vpn.example.com
+      CQLAN_PORTAL_URL: http://vpn.example.com:8088
+      CQLAN_SRCIF: eth0
+      CQLAN_LOCAL_CIDR: 192.168.1.0/24
+      # CQLAN_PORTAL_PASSWORD: change-me-please
+      # CQLAN_SKIP_RAWGRE: "1"   # VLESS only (no GRE / proto 47, no tun device needed)
+
+volumes:
+  cqlan-etc:
+  cqlan-state:
+  cqlan-singbox:

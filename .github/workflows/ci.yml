@@ -1,4 +1,5 @@
 name: ci
+
 on:
   push:
     branches: [main]
@@ -12,13 +13,26 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
+      - run: test -z "$(gofmt -l cmd internal)"
       - run: go vet ./...
       - run: go test ./...
       - name: cross build (linux)
         run: |
-          for arch in amd64 arm64 arm; do
-            GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/cqlan || exit 1
+          set -e
+          for pair in amd64:amd64 arm64:arm64 armv7:arm armv6:arm mipsle:mipsle mips:mips; do
+            arch="${pair%%:*}"; goarch="${pair##*:}"
+            extra=""
+            case "$arch" in
+              armv7) extra="GOARM=7" ;;
+              armv6) extra="GOARM=6" ;;
+              mips*) extra="GOMIPS=softfloat" ;;
+            esac
+            env GOOS=linux GOARCH="$goarch" CGO_ENABLED=0 $extra go build -trimpath -o /dev/null ./cmd/cqlan
+            env GOOS=linux GOARCH="$goarch" CGO_ENABLED=0 $extra go build -trimpath -o /dev/null ./cmd/rawgre
           done
-          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/rawgre
-      - name: cross build (windows)
-        run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/cqlan-win || true
+      - name: shell syntax check
+        run: |
+          for f in scripts/*.sh packaging/openwrt/*.sh packaging/docker/*.sh; do
+            [ -f "$f" ] || continue
+            sh -n "$f" || exit 1
+          done

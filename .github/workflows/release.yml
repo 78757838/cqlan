@@ -1,0 +1,49 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Build release tarballs
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VER="${TAG#v}"
+          mkdir -p dist stage
+          build() {
+            arch="$1"; goarch="$2"; shift 2
+            mkdir -p "stage/$arch"
+            env GOOS=linux GOARCH="$goarch" CGO_ENABLED=0 "$@" \
+              go build -trimpath -ldflags "-s -w -X main.Version=${VER}" -o "stage/$arch/cqlan" ./cmd/cqlan
+            env GOOS=linux GOARCH="$goarch" CGO_ENABLED=0 "$@" \
+              go build -trimpath -ldflags "-s -w" -o "stage/$arch/rawgre" ./cmd/rawgre
+            tar -C "stage/$arch" -czf "dist/cqlan-${TAG}-linux-${arch}.tar.gz" cqlan rawgre
+          }
+          build amd64 amd64
+          build arm64 arm64
+          build armv7 arm GOARM=7
+          build armv6 arm GOARM=6
+          build mipsle mipsle GOMIPS=softfloat
+          build mips mips GOMIPS=softfloat
+          (cd dist && sha256sum *.tar.gz > SHA256SUMS)
+          ls -la dist
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

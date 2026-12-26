@@ -6,7 +6,7 @@ CQ-LAN 通用异地组网：**服务端一键部署** + **Karing 终端订阅** 
 - Windows 10/11 x64：`CQ-LAN.exe` 单文件客户端（rawgre GRE/47 高速通道，支持“允许访问本地局域网”）。
 - 固定站点（OpenWrt / fnOS / Synology DSM / Linux 网关）：沿用 rawgre 客户端与 `allow_lan`。
 
-> 状态：**S0 完成**（规范/骨架 + Windows GRE/47 与 allow_lan 探针验证）；**S1 服务端已实现**（server.yaml / CLI / 订阅 / 门户 / 路由接口 / 迁移 / 安装脚本，含测试）。下一步：S2 站点 route-sync、S3 Windows 单文件客户端。
+> 状态：服务端（CLI / 订阅 / 门户 / 管理后台 / 路由接口 / 迁移 / 准入加固 / 一次性设备绑定）已完成；**一键部署已打通**（GitHub Releases 自动构建 + Debian/Ubuntu 安装脚本 + Docker + OpenWrt 服务端）；下一步：S3 Windows 单文件客户端。
 
 ## 目录
 
@@ -16,32 +16,37 @@ cmd/rawgre/           rawgre 多 peer 服务端（GRE/47 + AES-256-GCM，Linux�
 internal/config/      server.yaml 配置模型、校验、默认值、密钥/Token 生成
 internal/invite/      .cqlan 邀请、cqlan:// 链接、专属 exe 内嵌块
 internal/sub/         sing-box 订阅 JSON + Karing 响应头 + 一键导入链接
-internal/web/         /sub /portal /portal/qr /api/routes /api/status 服务与门户页面
+cmd/cqlan/doctor.go    cqlan doctor 部署自检
+internal/web/         /sub /portal /admin /claim /api/* 服务与页面
 internal/apply/       生成 rawgre-server.conf / rawgre-up.sh / sing-box config.json
 internal/legacy/      解析旧 rawgre-server.conf 与 sing-box config.json（migrate-legacy）
-internal/state/       /var/lib/cqlan/state.json（路由版本、站点 token、订阅统计）
+internal/state/       state.json（路由版本、站点 token、订阅统计、设备绑定、一次性领取）
 internal/wintun/      wintun.dll 纯 Go 绑定（S3 客户端用）
-docs/                 规范文档（服务端配置、邀请格式、订阅协议、Windows 客户端、迁移）
+docs/                 文档（部署方式、服务端配置、邀请格式、订阅协议、Windows 客户端、迁移）
 packaging/systemd/    systemd 单元（cqlan.service、rawgre.service）
+packaging/docker/     Dockerfile + docker-compose.yml + entrypoint（host 网络 + TUN）
+packaging/openwrt/    OpenWrt 服务端一键安装（procd + fw4 + nftables）
 scripts/              install-server.sh 服务端一键安装；cqlan-route-sync.sh 站点路由同步
 probes/               S0 阶段 Windows GRE/allow_lan 验证程序
+.github/workflows/    ci.yml（测试+交叉编译）、release.yml（打 tag 自动发布多架构包）
 ```
 
-## 服务端快速开始（Debian / Ubuntu）
+## 服务端一键部署
+
+| 部署形态 | 命令 |
+|---|---|
+| Debian / Ubuntu（裸机、VM、LXC 容器） | `curl -fsSL https://raw.githubusercontent.com/78757838/cqlan/main/scripts/install-server.sh \| sudo bash -s -- --domain vpn.example.com --portal-password '强口令'` |
+| 云服务器 / VPS 仅 VLESS（无需 GRE/47） | 同上加 `--skip-rawgre` |
+| Docker | `docker compose -f packaging/docker/docker-compose.yml up -d --build` |
+| OpenWrt 路由器作服务端 | `sh packaging/openwrt/install-openwrt.sh --domain vpn.example.com`（上传到路由器执行） |
+
+安装脚本会自动下载对应架构的 `cqlan` + `rawgre`（GitHub Releases）、安装 `sing-box`、探测网卡、生成 systemd（或 procd）服务、写配置、开防火墙并启动；已有旧配置自动迁移。详见 [docs/deploy.md](docs/deploy.md)。
 
 ```bash
-# 全新安装（从 GitHub Releases 下载二进制）
-curl -fsSL https://raw.githubusercontent.com/78757838/cqlan/main/scripts/install-server.sh | sudo bash -s -- \
-     --domain vpn.example.com --portal-url http://192.168.88.61:8088
-
-# 已有 rawgre-server.conf + sing-box 配置的机器（零中断迁移，自动导入站点/UUID/密钥）
-sudo ./scripts/install-server.sh --local-dir ./dist --domain 198712161.xyz \
-     --portal-url http://192.168.88.61:8088 --local-cidr 192.168.88.0/24
-
-cqlan user add alice                 # 新增终端用户（Karing 订阅）
+cqlan doctor                          # 部署自检（依赖 / 服务 / 端口 / 隧道 / 配置）
+cqlan user add alice                  # 新增 Karing 个人客户端（订阅）
 cqlan site add win-zhang --kind windows --lan-cidr 192.168.1.0/24 --allow-lan
 cqlan site invite win-zhang --out win-zhang.cqlan
-cqlan apply --write --reload         # 写入 rawgre/sing-box 配置并平滑重启
 ```
 
 - 订阅：`GET /sub/<token>`（sing-box JSON，Karing 直接导入；响应头 `isp-name` / `isp-url` / `Subscription-Userinfo`）
@@ -60,6 +65,7 @@ cqlan apply --write --reload         # 写入 rawgre/sing-box 配置并平滑重
 
 | 文档 | 内容 |
 |---|---|
+| [docs/deploy.md](docs/deploy.md) | 部署方式（bare/VM/CT/Docker/OpenWrt/云主机）、端口要求、`cqlan doctor`、卸载 |
 | [docs/server-config.md](docs/server-config.md) | `/etc/cqlan/server.yaml` 字段与 CLI |
 | [docs/invite-format.md](docs/invite-format.md) | `.cqlan` 邀请、`cqlan://` 链接、专属 exe 内嵌块 |
 | [docs/subscription-protocol.md](docs/subscription-protocol.md) | `/sub`、`/portal`、`/api/routes`、LAN 上报 |
@@ -74,7 +80,7 @@ cqlan apply --write --reload         # 写入 rawgre/sing-box 配置并平滑重
 go test ./...
 GOOS=linux GOARCH=amd64 go build ./cmd/cqlan
 GOOS=linux GOARCH=amd64 go build ./cmd/rawgre
-GOOS=windows GOARCH=amd64 go build ./cmd/cqlan-win   # S3
+# Release 发布：推送 v* tag 即触发 GitHub Actions 构建 amd64/arm64/armv7/armv6/mipsle/mips 并发布
 ```
 
 ## 许可证

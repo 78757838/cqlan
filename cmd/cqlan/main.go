@@ -62,6 +62,10 @@ func main() {
 		err = cmdStatus(args)
 	case "portal":
 		err = cmdPortal(args)
+	case "config":
+		err = cmdConfig(args)
+	case "doctor":
+		err = cmdDoctor(args)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", cmd)
 		usage()
@@ -77,8 +81,11 @@ func usage() {
 	fmt.Print(`cqlan - CQ-LAN server
 
 Usage:
-  cqlan server init [--dir /etc/cqlan] [--domain host] [--portal-url url]
+  cqlan server init [--dir /etc/cqlan] [--domain host] [--portal-url url] [--local-cidr cidr,...]
+                    [--srcif eth0] [--no-rawgre] [--no-vless] [--downloads dir]
   cqlan serve [--config path] [--listen addr]
+  cqlan doctor [--json]                                    # 自检：依赖 / 服务 / 端口 / 隧道
+  cqlan config get <key>                                   # 读取生效配置（脚本用）
   cqlan status [--json]
   cqlan portal set-password [--user admin] [--password pw]   # allow public portal access (Basic auth)
   cqlan portal clear-password
@@ -214,6 +221,9 @@ func cmdServerInit(args []string) error {
 	listen := fs.String("listen", "0.0.0.0:8088", "portal listen address")
 	tunnel := fs.String("tunnel-cidr", "100.100.100.0/24", "tunnel CIDR")
 	localCIDRs := fs.String("local-cidr", "", "comma separated CIDRs directly attached to this server")
+	srcif := fs.String("srcif", "", "public/WAN interface used by rawgre outer socket (default eth0)")
+	noRawgre := fs.Bool("no-rawgre", false, "disable the rawgre gateway tunnel server")
+	noVless := fs.Bool("no-vless", false, "disable the VLESS+REALITY inbound")
 	force := fs.Bool("force", false, "overwrite existing config")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -246,15 +256,18 @@ func cmdServerInit(args []string) error {
 		PortalURL:  *portalURL,
 		TunnelCIDR: *tunnel,
 		LocalCIDRs: splitCSV(*localCIDRs),
-		Rawgre:     config.RawgreConfig{Enabled: true},
+		Rawgre:     config.RawgreConfig{Enabled: !*noRawgre, SrcIf: *srcif},
 		VLESS: config.VLESSConfig{
-			Enabled:        true,
+			Enabled:        !*noVless,
 			PrivateKeyFile: keyPath,
 			PublicKey:      pub,
 			ShortID:        hex.EncodeToString(sidRaw[:]),
 		},
 		Branding: config.BrandingConfig{Name: *brandName, URL: *brandURL, FAQ: *brandFAQ},
 		Portal:   config.PortalConfig{Listen: *listen, DownloadsDir: *downloads},
+	}
+	if !c.Rawgre.Enabled && !c.VLESS.Enabled {
+		return errors.New("at least one of rawgre / vless must stay enabled (do not pass --no-rawgre and --no-vless together)")
 	}
 	c.ApplyDefaults()
 	if c.PortalURL == "" {
@@ -997,8 +1010,8 @@ func cmdApply(args []string) error {
 		skip bool
 	}
 	targets := []target{
-		{"rawgre-conf", c.Rawgre.PeersConf, outs.RawgrePeers, 0o600, *noRawgre},
-		{"rawgre-up", c.Rawgre.UpScript, outs.UpScript, 0o755, *noUp},
+		{"rawgre-conf", c.Rawgre.PeersConf, outs.RawgrePeers, 0o600, *noRawgre || !c.Rawgre.Enabled},
+		{"rawgre-up", c.Rawgre.UpScript, outs.UpScript, 0o755, *noUp || !c.Rawgre.Enabled},
 	}
 	if len(outs.SingBox) > 0 {
 		targets = append(targets, target{"sing-box", *singboxOut, outs.SingBox, 0o600, *noSingbox})
@@ -1173,4 +1186,161 @@ func printAutoSync(c *config.Config) {
 	for _, m := range rep.Messages {
 		fmt.Println("auto-apply:", m)
 	}
+}
+
+// ---------- config ----------
+
+func setConfigValue(c *config.Config, key, val string) error {
+	parseBool := func(v string) (bool, error) {
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "true", "1", "yes", "on":
+			return true, nil
+		case "false", "0", "no", "off":
+			return false, nil
+		}
+		return false, fmt.Errorf("expected true/false, got %q", v)
+	}
+	switch key {
+	case "rawgre.enabled":
+		b, err := parseBool(val)
+		if err != nil {
+			return err
+		}
+		c.Rawgre.Enabled = b
+	case "vless.enabled":
+		b, err := parseBool(val)
+		if err != nil {
+			return err
+		}
+		c.VLESS.Enabled = b
+	case "rawgre.srcif":
+		c.Rawgre.SrcIf = val
+	case "rawgre.iface":
+		c.Rawgre.Iface = val
+	case "rawgre.peers_conf":
+		c.Rawgre.PeersConf = val
+	case "rawgre.up_script":
+		c.Rawgre.UpScript = val
+	case "vless.config_path":
+		c.VLESS.ConfigPath = val
+	case "vless.listen":
+		c.VLESS.Listen = val
+	case "vless.public_port":
+		var p int
+		if _, err := fmt.Sscanf(val, "%d", &p); err != nil || p < 1 || p > 65535 {
+			return fmt.Errorf("bad port %q", val)
+		}
+		c.VLESS.PublicPort = p
+	case "portal.listen":
+		c.Portal.Listen = val
+	case "portal.downloads_dir":
+		c.Portal.DownloadsDir = val
+	case "portal_url":
+		c.PortalURL = val
+	case "public_host":
+		c.PublicHost = val
+	default:
+		return fmt.Errorf("key %q is not settable via CLI (edit %s directly)", key, config.DefaultConfigPath)
+	}
+	return c.Validate()
+}
+
+func cmdConfig(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: cqlan config get <key> | cqlan config set <key> <value>")
+	}
+	switch args[0] {
+	case "set":
+		if len(args) < 3 {
+			return errors.New("usage: cqlan config set <key> <value>")
+		}
+		fs := flag.NewFlagSet("config set", flag.ContinueOnError)
+		cfgPath := fs.String("config", defaultConfigPath(), "config path")
+		if err := fs.Parse(args[3:]); err != nil {
+			return err
+		}
+		c, err := loadConfig(*cfgPath)
+		if err != nil {
+			return err
+		}
+		if err := setConfigValue(c, args[1], args[2]); err != nil {
+			return err
+		}
+		if err := config.Save(*cfgPath, c); err != nil {
+			return err
+		}
+		fmt.Printf("set %s = %s\n", args[1], args[2])
+		return nil
+	case "get":
+		if len(args) != 2 {
+			return errors.New("usage: cqlan config get <key>")
+		}
+		fs := flag.NewFlagSet("config get", flag.ContinueOnError)
+		cfgPath := fs.String("config", defaultConfigPath(), "config path")
+		if err := fs.Parse(args[2:]); err != nil {
+			return err
+		}
+		c, err := loadConfig(*cfgPath)
+		if err != nil {
+			return err
+		}
+		val, ok := configValue(c, *cfgPath, args[1])
+		if !ok {
+			return fmt.Errorf("unknown config key %q", args[1])
+		}
+		fmt.Println(val)
+		return nil
+	default:
+		return fmt.Errorf("unknown config subcommand %q", args[0])
+	}
+}
+
+func configValue(c *config.Config, cfgPath, key string) (string, bool) {
+	b := func(v bool) string {
+		if v {
+			return "true"
+		}
+		return "false"
+	}
+	switch key {
+	case "public_host":
+		return c.PublicHost, true
+	case "portal_url":
+		return baseURL(c), true
+	case "tunnel_cidr":
+		return c.TunnelCIDR, true
+	case "tunnel_ip":
+		return c.TunnelIP, true
+	case "local_cidrs":
+		return strings.Join(c.LocalCIDRs, ","), true
+	case "state_path":
+		return statePathFor(cfgPath), true
+	case "vless.enabled":
+		return b(c.VLESS.Enabled), true
+	case "vless.listen":
+		return c.VLESS.Listen, true
+	case "vless.public_port":
+		return fmt.Sprint(c.VLESS.PublicPort), true
+	case "vless.config_path":
+		return c.VLESS.ConfigPath, true
+	case "rawgre.enabled":
+		return b(c.Rawgre.Enabled), true
+	case "rawgre.iface":
+		return c.Rawgre.Iface, true
+	case "rawgre.srcif":
+		return c.Rawgre.SrcIf, true
+	case "rawgre.peers_conf":
+		return c.Rawgre.PeersConf, true
+	case "rawgre.up_script":
+		return c.Rawgre.UpScript, true
+	case "portal.listen":
+		return c.Portal.Listen, true
+	case "portal.downloads_dir":
+		return c.Portal.DownloadsDir, true
+	case "portal.username":
+		return c.Portal.Username, true
+	case "config_path":
+		return cfgPath, true
+	}
+	return "", false
 }
