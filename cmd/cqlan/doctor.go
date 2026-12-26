@@ -165,9 +165,11 @@ func runDoctor(c *config.Config, cfgPath string) []doctorCheck {
 		if out, err := exec.Command("ip", "-4", "route", "show").Output(); err == nil {
 			missing := 0
 			for _, r := range c.ServerRoutes() {
-				if !strings.Contains(string(out), r) {
-					missing++
+				// `ip route` prints single-host routes without the /32 suffix.
+				if strings.Contains(string(out), r) || (strings.HasSuffix(r, "/32") && strings.Contains(string(out), strings.TrimSuffix(r, "/32"))) {
+					continue
 				}
+				missing++
 			}
 			if missing == 0 {
 				add("routes", "ok", fmt.Sprintf("%d 条站点网段路由已加载", len(c.ServerRoutes())))
