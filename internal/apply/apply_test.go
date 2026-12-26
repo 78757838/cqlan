@@ -108,8 +108,8 @@ func TestRenderSingBox(t *testing.T) {
 			TLS struct {
 				ServerName string `json:"server_name"`
 				Reality    struct {
-					PrivateKey string `json:"private_key"`
-					ShortID    string `json:"short_id"`
+					PrivateKey string   `json:"private_key"`
+					ShortID    []string `json:"short_id"`
 					Handshake  struct {
 						Server string `json:"server"`
 						Port   int    `json:"server_port"`
@@ -131,7 +131,7 @@ func TestRenderSingBox(t *testing.T) {
 	if len(in.Users) != 1 || in.Users[0].UUID != c.Users[0].UUID {
 		t.Fatalf("disabled user should be excluded: %+v", in.Users)
 	}
-	if in.TLS.Reality.PrivateKey == "" || in.TLS.Reality.ShortID != "0123456789abcdef" || in.TLS.Reality.Handshake.Port != 443 {
+	if in.TLS.Reality.PrivateKey == "" || len(in.TLS.Reality.ShortID) != 1 || in.TLS.Reality.ShortID[0] != "0123456789abcdef" || in.TLS.Reality.Handshake.Port != 443 {
 		t.Fatalf("reality = %+v", in.TLS.Reality)
 	}
 }

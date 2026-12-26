@@ -83,9 +83,9 @@ func ParseSingBox(path string) (SingBoxInbound, error) {
 			TLS struct {
 				ServerName string `json:"server_name"`
 				Reality    struct {
-					Enabled    bool   `json:"enabled"`
-					PrivateKey string `json:"private_key"`
-					ShortID    string `json:"short_id"`
+					Enabled    bool            `json:"enabled"`
+					PrivateKey string          `json:"private_key"`
+					ShortID    json.RawMessage `json:"short_id"`
 					Handshake  struct {
 						Server string `json:"server"`
 						Port   int    `json:"server_port"`
@@ -104,7 +104,11 @@ func ParseSingBox(path string) (SingBoxInbound, error) {
 		out.ListenPort = in.ListenPort
 		out.SNI = in.TLS.ServerName
 		out.PrivateKey = in.TLS.Reality.PrivateKey
-		out.ShortID = in.TLS.Reality.ShortID
+		sid, err := parseShortID(in.TLS.Reality.ShortID)
+		if err != nil {
+			return out, err
+		}
+		out.ShortID = sid
 		out.HandshakeServer = in.TLS.Reality.Handshake.Server
 		out.HandshakePort = in.TLS.Reality.Handshake.Port
 		if len(in.Users) > 0 {
@@ -239,4 +243,23 @@ func firstNonEmpty(a, b string) string {
 		return a
 	}
 	return b
+}
+
+// parseShortID accepts either a JSON string ("ab12") or an array of strings (["ab12","cd34"]).
+func parseShortID(raw json.RawMessage) (string, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return "", nil
+	}
+	var one string
+	if err := json.Unmarshal(raw, &one); err == nil {
+		return one, nil
+	}
+	var many []string
+	if err := json.Unmarshal(raw, &many); err != nil {
+		return "", fmt.Errorf("short_id: %w", err)
+	}
+	if len(many) == 0 {
+		return "", fmt.Errorf("short_id list is empty")
+	}
+	return many[0], nil
 }

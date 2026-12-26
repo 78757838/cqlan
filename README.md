@@ -23,7 +23,7 @@ internal/state/       /var/lib/cqlan/state.json（路由版本、站点 token、
 internal/wintun/      wintun.dll 纯 Go 绑定（S3 客户端用）
 docs/                 规范文档（服务端配置、邀请格式、订阅协议、Windows 客户端、迁移）
 packaging/systemd/    systemd 单元（cqlan.service、rawgre.service）
-scripts/              install-server.sh 服务端一键安装（Debian/Ubuntu）
+scripts/              install-server.sh 服务端一键安装；cqlan-route-sync.sh 站点路由同步
 probes/               S0 阶段 Windows GRE/allow_lan 验证程序
 ```
 
@@ -46,7 +46,7 @@ cqlan apply --write --reload         # 写入 rawgre/sing-box 配置并平滑重
 
 - 订阅：`GET /sub/<token>`（sing-box JSON，Karing 直接导入；响应头 `isp-name` / `isp-url` / `Subscription-Userinfo`）
 - 门户：`GET /portal`（各用户订阅链接、一键导入二维码、站点 `.cqlan` 邀请下载）
-- 路由同步：`GET /api/routes/<site-token>`
+- 路由同步：`GET /api/routes/<site-token>`；站点侧脚本 `scripts/cqlan-route-sync.sh`（OpenWrt / NAS / Debian 通用 POSIX sh，按 rev 增量增删路由）
 - 状态：`GET /api/status`
 
 详细字段与约定见 [docs/server-config.md](docs/server-config.md)、[docs/subscription-protocol.md](docs/subscription-protocol.md)。

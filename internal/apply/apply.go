@@ -116,7 +116,7 @@ func RenderSingBox(c *config.Config) ([]byte, error) {
 							"server_port": c.VLESS.HandshakePort,
 						},
 						"private_key": priv,
-						"short_id":    c.VLESS.ShortID,
+						"short_id":    []string{c.VLESS.ShortID},
 					},
 				},
 			},

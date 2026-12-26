@@ -36,7 +36,7 @@ func writeLegacyFixture(t *testing.T) (rawgrePath, singboxPath, key string) {
 				"reality": map[string]any{
 					"enabled":     true,
 					"private_key": priv,
-					"short_id":    "0123456789abcdef",
+					"short_id":    []string{"0123456789abcdef"},
 					"handshake":   map[string]any{"server": "www.apple.com", "server_port": 443},
 				},
 			},
