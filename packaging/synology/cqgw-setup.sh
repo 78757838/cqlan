@@ -24,6 +24,8 @@ WEB_LISTEN="0.0.0.0:8099"
 WEB_PASSWORD=""
 UNINSTALL=0
 PURGE=0
+SUDO_LINE='cqlan-gateway ALL=(root) NOPASSWD: /usr/local/etc/init.d/S99cqlan-gateway'
+PKG_USER=cqlan-gateway
 
 say() { printf '%s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
@@ -55,6 +57,9 @@ if [ "$UNINSTALL" = "1" ]; then
   if [ -x "$INIT" ]; then "$INIT" stop 2>/dev/null || true; fi
   [ -x "$BIN_DIR/cqgw" ] && [ -f "$CFG" ] && "$BIN_DIR/cqgw" cleanup --config "$CFG" >/dev/null 2>&1 || true
   rm -f "$INIT" "$BIN_DIR/cqgw" "$BIN_DIR/rawgre"
+  if grep -qF "$SUDO_LINE" /etc/sudoers 2>/dev/null; then
+    grep -vF -e "$SUDO_LINE" -e "# CQ-LAN gateway package control" /etc/sudoers > /etc/sudoers.cqlan-tmp && cat /etc/sudoers.cqlan-tmp > /etc/sudoers && rm -f /etc/sudoers.cqlan-tmp
+  fi
   if [ "$PURGE" = "1" ]; then rm -rf "$ETC"; say "purged $ETC"; else say "kept $ETC"; fi
   say "removed CQ-LAN gateway binaries, rules and init script"
   exit 0
@@ -107,7 +112,6 @@ PIDFILE=$ETC/cqgw.pid
 case "\$1" in
   start)
     if [ -f "\$PIDFILE" ] && kill -0 "\$(cat "\$PIDFILE" 2>/dev/null)" 2>/dev/null; then exit 0; fi
-    mkdir -p $(dirname "$ETC")/logs
     nohup "\$BIN" run --config "\$CFG" >> /usr/local/etc/cqlan-gateway/gateway.console.log 2>&1 &
     sleep 2
     ;;
@@ -124,13 +128,27 @@ case "\$1" in
 esac
 EOS
 chmod 755 "$INIT"
+
+# Allow the unprivileged package user (Package Center start/stop/status) to
+# control the root-owned service through this single init script.
+if [ "$(id -u "$PKG_USER" 2>/dev/null || echo 0)" != "0" ]; then
+  if ! grep -qF "$SUDO_LINE" /etc/sudoers 2>/dev/null; then
+    [ -f /etc/sudoers.cqlan-bak ] || cp -a /etc/sudoers /etc/sudoers.cqlan-bak 2>/dev/null || true
+    printf '\n# CQ-LAN gateway package control\n%s\n' "$SUDO_LINE" >> /etc/sudoers
+    chmod 440 /etc/sudoers
+    say "+ added sudoers rule for $PKG_USER (backup: /etc/sudoers.cqlan-bak)"
+  fi
+fi
+
+# Best-effort boot hook: run the service at NAS startup (ln -sf under /usr/local/etc/rc.d? no,
+# DSM uses Task Scheduler or /usr/local/etc/init.d with Synology rc; keep S99 + Task Scheduler doc).
 "$INIT" restart
 sleep 2
 say ""
 say "CQ-LAN gateway setup finished."
 "$BIN_DIR/cqgw" status --config "$CFG" || true
 say ""
-say "Status page : http://<NAS-IP>:$WEB_LISTEN/   (user admin if password set)"
+say "Status page : http://<NAS-IP>:${WEB_LISTEN##*:}/   (user admin if password set)"
 say "Boot start  : if the gateway does not auto-start after reboot, add a DSM Task Scheduler"
 say "              boot-up task running:  /usr/local/etc/init.d/S99cqlan-gateway start"
 say "CLI         : /usr/local/bin/cqgw set --config $CFG allow_lan=true   # or use the status page"

@@ -24,8 +24,15 @@ if [ -z "$VERSION" ] || [ ! -d "$AMD64_DIR" ]; then
   exit 2
 fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
-WORK="$(mktemp -d)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+WORK="${SPK_WORK_DIR:-$ROOT/build/spk-work.$$}"
+rm -rf "$WORK"
+mkdir -p "$WORK"
 trap 'rm -rf "$WORK"' EXIT
+case "$OUT" in
+  /*) ;;
+  *) OUT="$(pwd)/$OUT" ;;
+esac
 PKG="$WORK/pkg"
 mkdir -p "$PKG/bin" "$PKG/scripts" "$PKG/conf"
 
@@ -58,32 +65,62 @@ chmod 755 "$PKG/bin/"*
 cat > "$PKG/conf/privilege" <<'PRIVEOF'
 {
   "defaults": {
-    "run-as": "root"
-  },
-  "username": "root",
-  "groupname": "root"
+    "run-as": "package"
+  }
 }
 PRIVEOF
 
 cat > "$PKG/scripts/postinst" <<'POSTEOF'
 #!/bin/sh
-mkdir -p /usr/local/etc/cqlan-gateway
-chmod 700 /usr/local/etc/cqlan-gateway
+# Files are unpacked under /var/packages/cqlan-gateway/target. Root actions
+# (TUN/routes/iptables, service start) are performed once over SSH by
+# cqgw-setup.sh as documented in docs/synology.md.
 if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
-  echo "CQ-LAN 网关套件文件已安装。请通过 SSH 以 root 执行一次 cqgw-setup.sh 导入邀请并启动（见 docs/synology.md）。" > "$SYNOPKG_TEMP_LOGFILE" 2>/dev/null || true
+  echo "CQ-LAN 网关套件文件已安装。请通过 SSH 以 root 执行一次 target/bin/cqgw-setup.sh 导入邀请并启动（见 docs/synology.md）。" > "$SYNOPKG_TEMP_LOGFILE" 2>/dev/null || true
 fi
 exit 0
 POSTEOF
 
+for hook in preinst preuninst preupgrade postupgrade postuninst; do
+  case "$hook" in
+    preinst|postuninst)
+      body='exit 0'
+      ;;
+    preuninst)
+      body='if [ -x /usr/local/etc/init.d/S99cqlan-gateway ]; then if [ "$(id -u)" = "0" ]; then /usr/local/etc/init.d/S99cqlan-gateway stop >/dev/null 2>&1 || true; else sudo -n /usr/local/etc/init.d/S99cqlan-gateway stop >/dev/null 2>&1 || true; fi; fi
+exit 0'
+      ;;
+    preupgrade)
+      body='if [ -x /usr/local/etc/init.d/S99cqlan-gateway ]; then if [ "$(id -u)" = "0" ]; then /usr/local/etc/init.d/S99cqlan-gateway stop >/dev/null 2>&1 || true; else sudo -n /usr/local/etc/init.d/S99cqlan-gateway stop >/dev/null 2>&1 || true; fi; fi
+exit 0'
+      ;;
+    postupgrade)
+      body='if [ -x /usr/local/etc/init.d/S99cqlan-gateway ]; then if [ "$(id -u)" = "0" ]; then /usr/local/etc/init.d/S99cqlan-gateway start >/dev/null 2>&1 || true; else sudo -n /usr/local/etc/init.d/S99cqlan-gateway start >/dev/null 2>&1 || true; fi; fi
+exit 0'
+      ;;
+  esac
+  printf '#!/bin/sh\n%s\n' "$body" > "$PKG/scripts/$hook"
+done
+
 cat > "$PKG/scripts/start-stop-status" <<'SSEOF'
 #!/bin/sh
+# Package Center lifecycle hook. Runs as the unprivileged package user; the
+# root-owned init script (installed by cqgw-setup.sh) is invoked via the
+# single sudoers rule added by cqgw-setup.sh.
 INIT=/usr/local/etc/init.d/S99cqlan-gateway
+
+ctl() {
+  [ -x "$INIT" ] || return 1
+  if [ "$(id -u)" = "0" ]; then "$INIT" "$1"; return $?; fi
+  if command -v sudo >/dev/null 2>&1; then sudo -n "$INIT" "$1"; return $?; fi
+  return 1
+}
+
 case "$1" in
-  start) [ -x "$INIT" ] && "$INIT" start ; exit 0 ;;
-  stop) [ -x "$INIT" ] && "$INIT" stop ; exit 0 ;;
+  start) ctl start >/dev/null 2>&1 || true; exit 0 ;;
+  stop) ctl stop >/dev/null 2>&1 || true; exit 0 ;;
   status)
-    [ -f /usr/local/etc/cqlan-gateway/config.json ] || exit 1
-    [ -x "$INIT" ] && "$INIT" status >/dev/null 2>&1 && exit 0
+    ctl status >/dev/null 2>&1 && exit 0
     exit 1
     ;;
   *) exit 0 ;;
@@ -93,11 +130,14 @@ SSEOF
 chmod 755 "$PKG/scripts/"*
 
 # package.tgz contains the target directory layout
-tar -czf "$WORK/package.tgz" -C "$PKG" bin
+tar --owner=0 --group=0 -czf "$WORK/package.tgz" -C "$PKG" bin
 cp "$PKG/INFO" "$WORK/INFO"
 mkdir -p "$WORK/scripts" "$WORK/conf"
 cp "$PKG/scripts/"* "$WORK/scripts/"
 cp "$PKG/conf/"* "$WORK/conf/"
-# SPK is a plain tar archive with INFO, package.tgz, scripts/ and conf/
-( cd "$WORK" && tar -cf "$OUT" INFO package.tgz scripts conf )
+# Package Center icons (required by DSM 7: 64x64 and 256x256 PNG)
+cp "$HERE/PACKAGE_ICON.PNG" "$WORK/PACKAGE_ICON.PNG"
+cp "$HERE/PACKAGE_ICON_256.PNG" "$WORK/PACKAGE_ICON_256.PNG"
+# SPK outer archive is an uncompressed tar (INFO first, no ./ prefixes)
+( cd "$WORK" && tar --owner=0 --group=0 --format=ustar -cf "$OUT" INFO package.tgz scripts conf PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG )
 echo "built $OUT (version $VERSION)"

@@ -110,7 +110,7 @@ cqgw version
 - [x] Linux 通用安装脚本 `scripts/install-gateway.sh`（systemd + 状态页 + allow_lan 开关；实测）
 - [x] 飞牛 fpk 2.0.0（cqgw 内核、状态页经 unix socket/前缀、默认 allow_lan=no、向导可粘贴邀请或手动参数、自动激活绑定、路由同步；Debian 12 容器模拟 fnOS 环境实测，见 docs/fnos.md）
 - [x] OpenWrt 网关安装脚本 `packaging/openwrt/install-gateway-openwrt.sh`（procd/fw4 zone/自动依赖）：OpenWrt 25.12.6 x86_64 VM 实测安装、激活绑定、路由同步、allow_lan 开关、卸载清理通过（见 docs/openwrt-gateway.md；修复 fw4 masq 与本地网段路由过滤）
-- [ ] 群晖 SPK：`packaging/synology/{build-spk.sh,cqgw-setup.sh}` + `docs/synology.md` 已写（SSH 提权步骤），待在 DSM 实机验证
+- [x] 群晖 SPK（DSM 7.2.2 实机验证）：`packaging/synology/{build-spk.sh,cqgw-setup.sh}` + `docs/synology.md`；run-as package + 一次性 SSH root setup + 受限 sudoers 规则；安装/升级/状态页/allow_lan/套件中心启停/卸载全通过
 - [ ] Linux `.deb` 打包（可选，脚本已可用）
 - [ ] Windows 单文件 `CQ-LAN.exe`（S3）
 - [ ] 门户 `/portal` 更新：下载列表、安装说明、版本号；下架旧 Windows zip
