@@ -111,6 +111,8 @@ portal:
 ```
 
 - `/portal` 门户是对外公开的**客户端下载与接入指引页**（不显示任何订阅/二维码/邀请等连接信息）；`/api/status` 对非内网来源仍要求 Basic 认证。
+- `/api/activate`（公开，token 保护）：网关客户端一次性设备激活，`POST {"token":"<activation_token>","pubkey":"<base64url Ed25519 公钥>"}`；每个激活码只能用一次，成功后站点绑定该设备公钥；rawgre 服务端对已绑定站点强制挑战-签名认证 + 会话标签数据帧（`-state /var/lib/cqlan/state.json`，默认已开启）。
+- `/claim/<token>`（公开，一次性）：个人客户端领取链接；GET 只显示确认页，POST 才消耗并展示订阅链接/二维码，之后链接返回 410；有效期 24h，后台可重新生成。
 - `/admin` 网页管理后台：管理员用门户口令登录（会话 Cookie，12 小时），支持个人客户端（Karing）与网关客户端（路由器/NAS/飞牛/Windows）的增删/禁用/轮换/删除、邀请与二维码生成、路由 token 轮换；写操作带 CSRF 校验，成功后自动 `apply` 并重启对应服务。`/admin` 不受内网来源限制（任何来源都必须登录）。
 - `cqlan serve` 为常驻进程，提供 `/sub/*`、`/portal`、`/api/*`、`/admin`。默认监听 `0.0.0.0:8088`；如经路由器端口映射暴露到公网（如 `198712161.xyz:18088 -> 88.61:8088`），
   `/portal*`、`/api/status` 对非内网来源强制要求 HTTP Basic 认证（`portal.username` + `portal.password_sha256`，用 `cqlan portal set-password` 设置）；

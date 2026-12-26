@@ -23,7 +23,6 @@ import (
 
 	"github.com/cqiot/cqlan/internal/apply"
 	"github.com/cqiot/cqlan/internal/config"
-	"github.com/cqiot/cqlan/internal/invite"
 	"github.com/cqiot/cqlan/internal/sub"
 )
 
@@ -403,6 +402,7 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 				_ = os.Remove(keyFile)
 			}
 			_ = s.st.DropSiteToken(name)
+			_ = s.st.DropSiteDevice(name)
 		}
 		message = "已删除网关客户端 " + name
 	case "site.setlan":
@@ -423,11 +423,28 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 		message = "已更新网关客户端 " + name + " 的局域网网段"
 	case "site.rotatetoken":
 		if c.SiteByName(name) == nil {
-			err = fmt.Errorf("站点 %q 不存在", name)
+			err = fmt.Errorf("网关客户端 %q 不存在", name)
 			break
 		}
 		_, err = s.st.RotateSiteToken(name)
 		message = "已轮换网关客户端 " + name + " 的路由同步 token"
+	case "site.unbind":
+		if c.SiteByName(name) == nil {
+			err = fmt.Errorf("网关客户端 %q 不存在", name)
+			break
+		}
+		_, err = s.st.ResetSiteDevice(name, activationTTL)
+		message = "已解绑网关客户端 " + name + " 的设备，并生成新的激活码；请重新发送邀请给新设备"
+	case "user.claim":
+		if c.UserByName(name) == nil {
+			err = fmt.Errorf("个人客户端 %q 不存在", name)
+			break
+		}
+		var tok string
+		tok, err = s.st.NewUserClaim(name, claimTTL)
+		if err == nil {
+			message = "已生成一次性领取链接（24 小时内有效）：" + portalBase(c) + "/claim/" + tok
+		}
 	default:
 		err = fmt.Errorf("未知操作 %q", op)
 	}
@@ -512,8 +529,7 @@ func (s *Server) handleAdminQR(w http.ResponseWriter, r *http.Request, c *config
 	switch kind {
 	case "invite":
 		if site := c.SiteByName(name); site != nil {
-			if key, err := os.ReadFile(site.KeyFile); err == nil {
-				inv := invite.FromSite(c, *site, strings.TrimSpace(string(key)))
+			if inv, bound, ierr := s.siteInvite(c, *site); ierr == nil && !bound {
 				content, _ = inv.Link()
 			}
 		}
@@ -544,12 +560,15 @@ func (s *Server) handleAdminInviteDownload(w http.ResponseWriter, r *http.Reques
 		http.NotFound(w, r)
 		return
 	}
-	key, err := os.ReadFile(site.KeyFile)
+	inv, bound, err := s.siteInvite(c, *site)
 	if err != nil {
-		http.Error(w, "key unavailable", http.StatusInternalServerError)
+		http.Error(w, "invite error", http.StatusInternalServerError)
 		return
 	}
-	inv := invite.FromSite(c, *site, strings.TrimSpace(string(key)))
+	if bound {
+		http.Error(w, "site already bound to a device; unbind first", http.StatusConflict)
+		return
+	}
 	b, err := inv.MarshalJSONIndent()
 	if err != nil {
 		http.Error(w, "invite error", http.StatusInternalServerError)
@@ -563,20 +582,26 @@ func (s *Server) handleAdminInviteDownload(w http.ResponseWriter, r *http.Reques
 // ---------- admin view model ----------
 
 type adminUser struct {
-	Name       string
-	Remark     string
-	Active     bool
-	Status     string
-	Expires    string
-	Quota      string
-	Used       string
-	Routes     []string
-	Hits       int64
-	LastSeen   string
-	LastIP     string
-	SubURL     string
-	InstallURL string
-	QRURL      string
+	Name         string
+	Remark       string
+	Active       bool
+	Status       string
+	Expires      string
+	Quota        string
+	Used         string
+	Routes       []string
+	Hits         int64
+	LastSeen     string
+	LastIP       string
+	SubURL       string
+	InstallURL   string
+	QRURL        string
+	HasClaim     bool
+	ClaimURL     string
+	ClaimExpires string
+	ClaimUsed    bool
+	ClaimUsedAt  string
+	ClaimUsedIP  string
 }
 
 type adminSite struct {
@@ -595,6 +620,8 @@ type adminSite struct {
 	SyncCmd     string
 	Token       string
 	KeyMissing  bool
+	Bound       bool
+	BoundAt     string
 }
 
 type adminData struct {
@@ -661,6 +688,17 @@ func (s *Server) buildAdminData(c *config.Config, r *http.Request) adminData {
 		} else {
 			au.Quota = "不限"
 		}
+		if cl := s.st.UserClaimInfo(u.Name); cl.Token != "" {
+			au.HasClaim = true
+			au.ClaimExpires = cl.Expires
+			if cl.UsedAt != "" {
+				au.ClaimUsed = true
+				au.ClaimUsedAt = cl.UsedAt
+				au.ClaimUsedIP = cl.UsedIP
+			} else if t, perr := time.Parse(time.RFC3339, cl.Expires); perr == nil && time.Now().Before(t) {
+				au.ClaimURL = base + "/claim/" + cl.Token
+			}
+		}
 		d.Users = append(d.Users, au)
 	}
 	sort.SliceStable(d.Users, func(i, j int) bool { return d.Users[i].Name < d.Users[j].Name })
@@ -676,15 +714,21 @@ func (s *Server) buildAdminData(c *config.Config, r *http.Request) adminData {
 		} else {
 			as.KindLabel = "网关客户端"
 		}
+		if dev := s.st.Device(site.Name); dev.PubKey != "" {
+			as.Bound = true
+			as.BoundAt = dev.BoundAt
+		}
 		if _, err := os.Stat(site.KeyFile); err != nil {
 			as.KeyMissing = true
-		} else if key, err := os.ReadFile(site.KeyFile); err == nil {
-			inv := invite.FromSite(c, site, strings.TrimSpace(string(key)))
-			link, lerr := inv.Link()
-			as.InviteOK = lerr == nil
-			as.InviteLink = link
-			as.QRURL = "/admin/qr/" + url.PathEscape(site.Name) + ".png?kind=invite"
-			as.DownloadURL = "/admin/site/" + url.PathEscape(site.Name) + ".cqlan"
+		} else if !as.Bound {
+			if inv, bound, ierr := s.siteInvite(c, site); ierr == nil && !bound {
+				if link, lerr := inv.Link(); lerr == nil {
+					as.InviteOK = true
+					as.InviteLink = link
+					as.QRURL = "/admin/qr/" + url.PathEscape(site.Name) + ".png?kind=invite"
+					as.DownloadURL = "/admin/site/" + url.PathEscape(site.Name) + ".cqlan"
+				}
+			}
 		}
 		if as.Token != "" {
 			as.RoutesURL = base + "/api/routes/" + as.Token

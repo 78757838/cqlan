@@ -87,6 +87,7 @@ Usage:
   cqlan user add <name> [--expires YYYY-MM-DD|RFC3339] [--quota bytes] [--routes cidr,...] [--remark text]
                     # 个人客户端（Karing）：手机/电脑扫码接入，只访问内网，不新增网段
   cqlan user sub <name> [--png out.png] [--qr]
+  cqlan user claim <name>                                  # 生成一次性领取链接（24h 内仅能领取一次）
   cqlan user disable|enable|rotate <name>
   cqlan user rm <name>
   cqlan user list
@@ -95,6 +96,7 @@ Usage:
   cqlan site set-lan <name> <cidr[,cidr...]>
   cqlan site invite <name> [--out file.cqlan] [--embed template.exe --out out.exe] [--qr]
   cqlan site rotate-token <name>
+  cqlan site unbind <name>                                 # 解绑网关客户端当前设备并生成新的一次性激活码
   cqlan site rm <name>
   cqlan site list [--json]
   cqlan migrate-legacy [--rawgre /etc/rawgre-server.conf] [--singbox /etc/sing-box/config.json] [--config out] [--domain host] [--portal-url url] [--local-cidr cidr,...]
@@ -536,6 +538,18 @@ func cmdUser(args []string) error {
 		}
 		_, _ = st.BumpRev()
 		fmt.Printf("removed user %s\nnote: run `cqlan apply --write --reload` to update sing-box users\n", pos[0])
+	case "claim":
+		if len(pos) != 1 {
+			return errors.New("usage: cqlan user claim <name>")
+		}
+		if c.UserByName(pos[0]) == nil {
+			return fmt.Errorf("user %q not found", pos[0])
+		}
+		tok, cerr := st.NewUserClaim(pos[0], 24*time.Hour)
+		if cerr != nil {
+			return cerr
+		}
+		fmt.Printf("claim link (one-time, valid 24h):\n  %s/claim/%s\n", baseURL(c), tok)
 	case "list":
 		w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(w, "NAME\tSTATUS\tEXPIRES\tQUOTA\tROUTES\tREMARK")
@@ -700,6 +714,7 @@ func cmdSite(args []string) error {
 			return err
 		}
 		_ = st.DropSiteToken(pos[0])
+		_ = st.DropSiteDevice(pos[0])
 		fmt.Printf("removed site %s\n", pos[0])
 		printAutoSync(c)
 	case "list":
@@ -735,6 +750,17 @@ func cmdSite(args []string) error {
 		_, _ = st.BumpRev()
 		fmt.Printf("site %s lan_cidrs = %s (rev %d)\n", s.Name, strings.Join(lan, ","), st.Rev())
 		printAutoSync(c)
+	case "unbind":
+		if len(pos) != 1 {
+			return errors.New("usage: cqlan site unbind <name>")
+		}
+		if c.SiteByName(pos[0]) == nil {
+			return fmt.Errorf("site %q not found", pos[0])
+		}
+		if _, uerr := st.ResetSiteDevice(pos[0], 7*24*time.Hour); uerr != nil {
+			return uerr
+		}
+		fmt.Printf("unbound device for %s; new one-time activation token generated\nnext: cqlan site invite %s --out %s.cqlan\n", pos[0], pos[0], pos[0])
 	case "rotate-token":
 		if len(pos) != 1 {
 			return errors.New("usage: cqlan site rotate-token <name>")
@@ -755,11 +781,20 @@ func cmdSite(args []string) error {
 		if s == nil {
 			return fmt.Errorf("site %q not found", pos[0])
 		}
+		if st.SiteBound(s.Name) {
+			return fmt.Errorf("网关客户端 %s 已绑定设备；请先执行 cqlan site unbind %s 再重新发邀请", s.Name, s.Name)
+		}
 		key, err := readKey(s.KeyFile)
 		if err != nil {
 			return fmt.Errorf("read site key: %w", err)
 		}
 		inv := invite.FromSite(c, *s, key)
+		atok, err := st.EnsureActivationToken(s.Name, 7*24*time.Hour)
+		if err != nil {
+			return err
+		}
+		inv.ActivationURL = baseURL(c) + "/api/activate"
+		inv.ActivationToken = atok
 		link, err := inv.Link()
 		if err != nil {
 			return err

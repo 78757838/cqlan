@@ -49,6 +49,9 @@ cqlan apply --write --reload         # 写入 rawgre/sing-box 配置并平滑重
 - 路由同步：`GET /api/routes/<site-token>`；站点侧脚本 `scripts/cqlan-route-sync.sh`（OpenWrt / NAS / Debian 通用 POSIX sh，按 rev 增量增删路由）
 - 管理后台：`/admin`（用户/站点增删、禁用、轮换凭证、生成邀请与二维码；变更自动同步到 sing-box/rawgre 并重启）
 - 准入加固：VLESS 服务端目的地址白名单（默认仅内网网段，`vless.allow_internet` 可关）；rawgre 校验内层源地址属于该 peer 隧道 IP/LAN；禁用/轮换用户立即生效
+- **一次性设备绑定**：
+  - 网关客户端（rawgre）：邀请含一次性激活码；客户端首次运行在本机生成 Ed25519 设备密钥并向 `/api/activate` 激活，服务端绑定公钥；之后每次上线做挑战-签名认证，数据帧携带服务端签发的 16 字节会话标签。其他设备拿到同一份邀请/PSK 也无法激活或上线；后台可「解绑设备 / 重发邀请」。
+  - 个人客户端（Karing）：后台可「生成一次性领取链接」（`/claim/<token>`，24h 有效），确认领取后只展示一次连接信息；原设备的订阅继续可更新。Karing 侧为第三方客户端，无法做协议级设备绑定。
 - 状态：`GET /api/status`
 
 详细字段与约定见 [docs/server-config.md](docs/server-config.md)、[docs/subscription-protocol.md](docs/subscription-protocol.md)。

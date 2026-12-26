@@ -11,9 +11,12 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -21,6 +24,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -34,37 +38,76 @@ const (
 	nonceLen      = 12
 	gcmTagLen     = 16
 	outerOverhead = 20 + magicLen + nonceLen + gcmTagLen
-	tunDevicePath = "/dev/net/tun"
-	tunSetIFF     = 0x400454ca
-	iffTun        = 0x0001
-	iffNoPI       = 0x1000
-	ipProtoGre    = 47
-	ipHeaderIncl  = 3
+	// Device-binding handshake frames (all encrypted with the peer PSK):
+	//   RGA0 client -> server: auth request
+	//   RGA1 server -> client: 32-byte random challenge
+	//   RGA2 client -> server: Ed25519 signature over the challenge
+	//   RGA3 server -> client: authorized
+	magicAuthReq  = "RGA0"
+	magicAuthChal = "RGA1"
+	magicAuthResp = "RGA2"
+	magicAuthOK   = "RGA3"
+	// Bound sites: data/keepalive frames carry a 16-byte session tag (issued in
+	// RGA3) as a prefix of the encrypted payload, so a PSK-only attacker cannot
+	// inject frames even from the same source IP.
+	magicDataTagged = "RGW2"
+	magicKeepTagged = "RGK2"
+	sessTagLen      = 16
+	challengeTTL    = 10 * time.Second
+	authTTL         = 45 * time.Second
+	tunDevicePath   = "/dev/net/tun"
+	tunSetIFF       = 0x400454ca
+	iffTun          = 0x0001
+	iffNoPI         = 0x1000
+	ipProtoGre      = 47
+	ipHeaderIncl    = 3
 )
 
 var (
-	mode        = flag.String("mode", "client", "client or server")
-	ifaceName   = flag.String("iface", "rawgre0", "TUN interface name")
-	peerIPStr   = flag.String("peer", "", "server IPv4 or hostname (client mode)")
-	dnsServer   = flag.String("dns-server", "", "DNS server IP[:port] for resolving -peer hostname; empty uses system resolver")
-	keepalive   = flag.Duration("keepalive", 10*time.Second, "keepalive interval (0 disables)")
-	srcIface    = flag.String("srcif", "pppoe-wan", "interface whose IPv4 is used as outer source")
-	keyFile     = flag.String("key-file", "/etc/rawgre.key", "file containing hex 32-byte PSK")
-	peersConfig = flag.String("peers-config", "", "server multi-peer config file: lines of <name> <keyfile> <cidr1,cidr2,...>")
-	verifySrc   = flag.Bool("verify-src", true, "server: drop packets whose inner IPv4 source is outside the peer's tunnel IP / LAN CIDRs")
-	mtu         = flag.Int("mtu", 1400, "TUN interface MTU hint (set via ip link externally)")
-	verbose     = flag.Bool("v", false, "log packets/errors")
+	mode          = flag.String("mode", "client", "client or server")
+	ifaceName     = flag.String("iface", "rawgre0", "TUN interface name")
+	peerIPStr     = flag.String("peer", "", "server IPv4 or hostname (client mode)")
+	dnsServer     = flag.String("dns-server", "", "DNS server IP[:port] for resolving -peer hostname; empty uses system resolver")
+	keepalive     = flag.Duration("keepalive", 10*time.Second, "keepalive interval (0 disables)")
+	srcIface      = flag.String("srcif", "pppoe-wan", "interface whose IPv4 is used as outer source")
+	keyFile       = flag.String("key-file", "/etc/rawgre.key", "file containing hex 32-byte PSK")
+	peersConfig   = flag.String("peers-config", "", "server multi-peer config file: lines of <name> <keyfile> <cidr1,cidr2,...>")
+	verifySrc     = flag.Bool("verify-src", true, "server: drop packets whose inner IPv4 source is outside the peer's tunnel IP / LAN CIDRs")
+	statePath     = flag.String("state", "/var/lib/cqlan/state.json", "server: state.json path containing site device bindings")
+	deviceKey     = flag.String("device-key", "/etc/rawgre-device.key", "client: Ed25519 device key file (created on first run)")
+	activationURL = flag.String("activation-url", "", "client: one-time device activation endpoint (from invite)")
+	activationTok = flag.String("activation-token", "", "client: one-time device activation token (from invite)")
+	mtu           = flag.Int("mtu", 1400, "TUN interface MTU hint (set via ip link externally)")
+	verbose       = flag.Bool("v", false, "log packets/errors")
 )
 
 var (
-	gcm      cipher.AEAD
-	peerIP   atomic.Uint32 // client: server IP; server: learned client IP
-	srcIP    atomic.Uint32
-	ipID     atomic.Uint32
-	statsIn  atomic.Uint64
-	statsOut atomic.Uint64
-	errCount atomic.Uint64
+	clientTagMu sync.RWMutex
+	clientTag   []byte
+	gcm         cipher.AEAD
+	peerIP      atomic.Uint32 // client: server IP; server: learned client IP
+	srcIP       atomic.Uint32
+	ipID        atomic.Uint32
+	statsIn     atomic.Uint64
+	statsOut    atomic.Uint64
+	errCount    atomic.Uint64
 )
+
+func setClientTag(b []byte) {
+	clientTagMu.Lock()
+	if len(b) == sessTagLen {
+		clientTag = append([]byte(nil), b...)
+	} else {
+		clientTag = nil
+	}
+	clientTagMu.Unlock()
+}
+
+func getClientTag() []byte {
+	clientTagMu.RLock()
+	defer clientTagMu.RUnlock()
+	return clientTag
+}
 
 func ipToU32(ip net.IP) uint32 {
 	v4 := ip.To4()
@@ -233,6 +276,119 @@ type serverPeer struct {
 	gcm      cipher.AEAD
 	nets     []*net.IPNet
 	endpoint atomic.Uint32
+
+	mu      sync.Mutex
+	pubKey  ed25519.PublicKey // bound device key from state.json (nil = unbound / PSK-only)
+	chal    []byte
+	chalSrc uint32
+	chalExp time.Time
+	authSrc uint32
+	authExp time.Time
+	authTag []byte
+}
+
+func (p *serverPeer) isBound() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.pubKey) == ed25519.PublicKeySize
+}
+
+func (p *serverPeer) setPubKey(pk ed25519.PublicKey) {
+	p.mu.Lock()
+	p.pubKey = pk
+	p.mu.Unlock()
+}
+
+func (p *serverPeer) newChallenge(src uint32) []byte {
+	ch := make([]byte, 32)
+	if _, err := io.ReadFull(rand.Reader, ch); err != nil {
+		return nil
+	}
+	p.mu.Lock()
+	p.chal = ch
+	p.chalSrc = src
+	p.chalExp = time.Now().Add(challengeTTL)
+	p.mu.Unlock()
+	return ch
+}
+
+// verifyResponse checks the Ed25519 signature against the bound device key,
+// marks the outer source as authorized for authTTL and returns a fresh 16-byte
+// session tag that must prefix all subsequent data/keepalive frames.
+func (p *serverPeer) verifyResponse(src uint32, sig []byte) ([]byte, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.pubKey) != ed25519.PublicKeySize || len(p.chal) == 0 || p.chalSrc != src || time.Now().After(p.chalExp) {
+		return nil, false
+	}
+	if !ed25519.Verify(p.pubKey, p.chal, sig) {
+		return nil, false
+	}
+	tag := make([]byte, sessTagLen)
+	if _, err := io.ReadFull(rand.Reader, tag); err != nil {
+		return nil, false
+	}
+	p.chal = nil
+	p.chalSrc = 0
+	p.authSrc = src
+	p.authExp = time.Now().Add(authTTL)
+	p.authTag = tag
+	return tag, true
+}
+
+func (p *serverPeer) authorizedFrom(src uint32) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.authSrc != 0 && p.authSrc == src && time.Now().Before(p.authExp)
+}
+
+func (p *serverPeer) authorizedSession(src uint32, tag []byte) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.authSrc == 0 || p.authSrc != src || time.Now().After(p.authExp) || len(p.authTag) == 0 || len(tag) != len(p.authTag) {
+		return false
+	}
+	ok := true
+	for i := range p.authTag {
+		if p.authTag[i] != tag[i] {
+			ok = false
+		}
+	}
+	return ok
+}
+
+func (p *serverPeer) authorizedAny() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.authSrc != 0 && time.Now().Before(p.authExp)
+}
+
+// loadBoundKeys reads site_devices[*].pubkey from state.json and updates peers.
+func loadBoundKeys(path string, peers []*serverPeer) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var doc struct {
+		SiteDevices map[string]struct {
+			PubKey string `json:"pubkey"`
+		} `json:"site_devices"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return
+	}
+	for _, p := range peers {
+		dev, ok := doc.SiteDevices[p.name]
+		if !ok || dev.PubKey == "" {
+			p.setPubKey(nil)
+			continue
+		}
+		pk, err := base64.RawStdEncoding.DecodeString(dev.PubKey)
+		if err != nil || len(pk) != ed25519.PublicKeySize {
+			continue
+		}
+		p.setPubKey(ed25519.PublicKey(pk))
+	}
 }
 
 func loadServerPeers(path string) ([]*serverPeer, error) {
@@ -335,6 +491,14 @@ func runMultiServer() {
 
 	go refreshSrcLoop()
 
+	// refresh device bindings from state.json (every 3s)
+	go func() {
+		for {
+			loadBoundKeys(*statePath, peers)
+			time.Sleep(3 * time.Second)
+		}
+	}()
+
 	if *keepalive > 0 {
 		go func() {
 			time.Sleep(2 * time.Second)
@@ -346,6 +510,9 @@ func runMultiServer() {
 				for _, p := range peers {
 					dst := p.endpoint.Load()
 					if dst == 0 {
+						continue
+					}
+					if p.isBound() && !p.authorizedAny() {
 						continue
 					}
 					if err := sendSealedWith(rawFD, p.gcm, src, dst, magicKeep, []byte("PING")); err != nil && *verbose {
@@ -411,6 +578,9 @@ func runMultiServer() {
 				}
 				continue
 			}
+			if chosen.isBound() && !chosen.authorizedAny() {
+				continue
+			}
 			dst := chosen.endpoint.Load()
 			if dst == 0 {
 				continue
@@ -455,10 +625,9 @@ func runMultiServer() {
 			continue
 		}
 		tag := string(payload[:magicLen])
-		isKeep := false
-		if tag == magicKeep {
-			isKeep = true
-		} else if tag != magic {
+		switch tag {
+		case magic, magicKeep, magicDataTagged, magicKeepTagged, magicAuthReq, magicAuthChal, magicAuthResp, magicAuthOK:
+		default:
 			continue
 		}
 		nonce := payload[magicLen : magicLen+nonceLen]
@@ -478,22 +647,99 @@ func runMultiServer() {
 			continue
 		}
 		outerSrc := binary.BigEndian.Uint32(pkt[12:16])
-		if old := matched.endpoint.Load(); old != outerSrc {
-			matched.endpoint.Store(outerSrc)
-			log.Printf("server peer %s learned client %s", matched.name, u32ToIP(outerSrc))
-		} else if old == 0 {
-			matched.endpoint.Store(outerSrc)
-		}
-		if isKeep {
+		bound := matched.isBound()
+
+		// ---- device-binding handshake (only enforced for bound sites) ----
+		switch tag {
+		case magicAuthReq:
+			if !bound {
+				// Unbound (legacy) site: acknowledge so new clients proceed.
+				if s := srcIP.Load(); s != 0 {
+					_ = sendSealedWith(rawFD, matched.gcm, s, outerSrc, magicAuthOK, []byte("OK"))
+				}
+				continue
+			}
+			ch := matched.newChallenge(outerSrc)
+			if ch == nil {
+				continue
+			}
+			if s := srcIP.Load(); s != 0 {
+				if err := sendSealedWith(rawFD, matched.gcm, s, outerSrc, magicAuthChal, ch); err != nil && *verbose {
+					log.Printf("peer %s: send challenge to %s: %v", matched.name, u32ToIP(outerSrc), err)
+				}
+			}
+			continue
+		case magicAuthResp:
+			if !bound {
+				continue
+			}
+			var sessTag []byte
+			okAuth := false
+			if len(plain) == ed25519.SignatureSize {
+				sessTag, okAuth = matched.verifyResponse(outerSrc, plain)
+			}
+			if okAuth {
+				matched.endpoint.Store(outerSrc)
+				log.Printf("server peer %s device authenticated from %s", matched.name, u32ToIP(outerSrc))
+				if s := srcIP.Load(); s != 0 {
+					_ = sendSealedWith(rawFD, matched.gcm, s, outerSrc, magicAuthOK, sessTag)
+				}
+			} else {
+				errCount.Add(1)
+				if *verbose {
+					log.Printf("peer %s: device auth failed from %s", matched.name, u32ToIP(outerSrc))
+				}
+			}
+			continue
+		case magicAuthChal, magicAuthOK:
 			continue
 		}
-		if len(plain) == 0 {
+
+		// ---- data / keepalive ----
+		inner := plain
+		if bound {
+			// Bound site: only session-tagged frames (RGW2/RGK2) with the
+			// tag issued in RGA3 are accepted, and only from the auth source IP.
+			if tag != magicDataTagged && tag != magicKeepTagged {
+				errCount.Add(1)
+				if *verbose {
+					log.Printf("peer %s: drop untagged %s frame from %s", matched.name, tag, u32ToIP(outerSrc))
+				}
+				continue
+			}
+			if len(plain) < sessTagLen || !matched.authorizedSession(outerSrc, plain[:sessTagLen]) {
+				errCount.Add(1)
+				if *verbose {
+					log.Printf("peer %s: drop frame with bad session tag from %s", matched.name, u32ToIP(outerSrc))
+				}
+				continue
+			}
+			inner = plain[sessTagLen:]
+			if tag == magicKeepTagged {
+				continue
+			}
+		} else {
+			// legacy PSK-only site: only untagged data/keepalive frames
+			if tag != magic && tag != magicKeep {
+				continue
+			}
+			if old := matched.endpoint.Load(); old != outerSrc {
+				matched.endpoint.Store(outerSrc)
+				log.Printf("server peer %s learned client %s", matched.name, u32ToIP(outerSrc))
+			} else if old == 0 {
+				matched.endpoint.Store(outerSrc)
+			}
+			if tag == magicKeep {
+				continue
+			}
+		}
+		if len(inner) == 0 {
 			continue
 		}
 		// Anti-spoofing: the inner IPv4 source must belong to the peer's own
 		// tunnel address or one of its declared LAN networks.
-		if *verifySrc && len(plain) >= 20 && plain[0]>>4 == 4 {
-			innerSrc := binary.BigEndian.Uint32(plain[12:16])
+		if *verifySrc && len(inner) >= 20 && inner[0]>>4 == 4 {
+			innerSrc := binary.BigEndian.Uint32(inner[12:16])
 			ok := false
 			for _, nw := range matched.nets {
 				if nw.Contains(u32ToIP(innerSrc)) {
@@ -509,7 +755,7 @@ func runMultiServer() {
 				continue
 			}
 		}
-		if _, err := syscall.Write(tunFD, plain); err != nil {
+		if _, err := syscall.Write(tunFD, inner); err != nil {
 			errCount.Add(1)
 			if *verbose {
 				log.Printf("tun write: %v", err)
@@ -528,6 +774,21 @@ func main() {
 	if *mode == "server" && *peersConfig != "" {
 		runMultiServer()
 		return
+	}
+	var devPriv ed25519.PrivateKey
+	if *mode == "client" {
+		if priv, kerr := loadOrCreateDeviceKey(*deviceKey); kerr != nil {
+			log.Printf("device key unavailable (%v); continuing in legacy PSK mode", kerr)
+		} else {
+			devPriv = priv
+			if *activationURL != "" && *activationTok != "" {
+				if aerr := activateDevice(*activationURL, *activationTok, priv, *deviceKey); aerr != nil {
+					log.Printf("device activation failed: %v", aerr)
+				} else {
+					log.Printf("device activation ok (%s)", *activationURL)
+				}
+			}
+		}
 	}
 
 	rawKey, err := os.ReadFile(*keyFile)
@@ -573,6 +834,9 @@ func main() {
 	_ = syscall.SetsockoptInt(rawFD, syscall.SOL_SOCKET, syscall.SO_RCVBUF, 4*1024*1024)
 
 	go refreshSrcLoop()
+	if *mode == "client" && len(devPriv) == ed25519.PrivateKeySize {
+		go clientAuthLoop(rawFD, devPriv)
+	}
 
 	// periodic keepalive: refreshes NAT mappings and lets server learn client IP
 	if *keepalive > 0 {
@@ -584,7 +848,13 @@ func main() {
 				if src == 0 || dst == 0 {
 					return
 				}
-				if err := sendSealed(rawFD, src, dst, magicKeep, []byte("PING")); err != nil && *verbose {
+				aad := magicKeep
+				payload := []byte("PING")
+				if t := getClientTag(); len(t) == sessTagLen {
+					aad = magicKeepTagged
+					payload = append(append([]byte(nil), t...), []byte("PING")...)
+				}
+				if err := sendSealed(rawFD, src, dst, aad, payload); err != nil && *verbose {
 					log.Printf("keepalive sendto %s: %v", u32ToIP(dst), err)
 				}
 			}
@@ -638,14 +908,20 @@ func main() {
 			if dst == 0 {
 				continue
 			}
+			aad := magic
+			plain := inner
+			if t := getClientTag(); len(t) == sessTagLen {
+				aad = magicDataTagged
+				plain = append(append([]byte(nil), t...), inner...)
+			}
 			nonce := make([]byte, nonceLen)
 			if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 				errCount.Add(1)
 				continue
 			}
-			sealed := gcm.Seal(nil, nonce, inner, []byte(magic))
+			sealed := gcm.Seal(nil, nonce, plain, []byte(aad))
 			payload := make([]byte, 0, magicLen+nonceLen+len(sealed))
-			payload = append(payload, magic...)
+			payload = append(payload, aad...)
 			payload = append(payload, nonce...)
 			payload = append(payload, sealed...)
 			pkt := buildIPv4(src, dst, payload)
@@ -687,12 +963,31 @@ func main() {
 			continue
 		}
 		tag := string(payload[:magicLen])
-		isKeep := false
-		if tag == magicKeep {
-			isKeep = true
-		} else if tag != magic {
+		switch tag {
+		case magic, magicKeep:
+		case magicAuthChal:
+			nonce := payload[magicLen : magicLen+nonceLen]
+			ct := payload[magicLen+nonceLen:]
+			chal, cerr := gcm.Open(nil, nonce, ct, []byte(tag))
+			if cerr == nil && *mode == "client" && len(devPriv) == ed25519.PrivateKeySize {
+				outer := binary.BigEndian.Uint32(pkt[12:16])
+				sendAuthResponse(rawFD, srcIP.Load(), outer, devPriv, chal)
+			}
+			continue
+		case magicAuthOK:
+			nonce := payload[magicLen : magicLen+nonceLen]
+			ct := payload[magicLen+nonceLen:]
+			if pt, cerr := gcm.Open(nil, nonce, ct, []byte(tag)); cerr == nil {
+				setClientTag(pt)
+				if *verbose {
+					log.Printf("device authorized by server (session tag len=%d)", len(pt))
+				}
+			}
+			continue
+		default:
 			continue
 		}
+		isKeep := tag == magicKeep
 		nonce := payload[magicLen : magicLen+nonceLen]
 		ct := payload[magicLen+nonceLen:]
 		plain, err := gcm.Open(nil, nonce, ct, []byte(tag))

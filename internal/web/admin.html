@@ -142,6 +142,7 @@
     <span><b>个人客户端</b>（Karing）：装在手机 / 电脑上，用来「访问」内网 —— 只新增一个使用者，不提供新网段。</span>
     <span><b>网关客户端</b>（OpenWrt 路由器 / 群晖 / 飞牛 / Windows 电脑网关）：装在能代表整个局域网的设备上，把这片局域网「共享」给所有客户端访问 —— 它的网段会自动开放给其他客户端。</span>
     <span><b>使用流程</b>：客户端先在门户 <code>/portal</code> 下载安装 → 你在这里添加客户端并拿到连接信息（订阅二维码或邀请文件）→ 把连接信息导入客户端即可。</span>
+    <span><b>一次性连接信息</b>：网关客户端邀请含一次性激活码，设备首次上线即绑定该设备（Ed25519 设备密钥），其他设备拿到同一份邀请也无法上线；换设备请先「解绑设备」再发新邀请。个人客户端可「生成一次性领取链接」，同一链接只能领取一次。</span>
   </div>
 
   <h2 class="sec"><span class="bar"></span>个人客户端 <small>手机 / 电脑安装 Karing 扫码接入 · 只访问内网，不提供网段 · 禁用或轮换后立即生效</small></h2>
@@ -186,6 +187,19 @@
         </form>
         <img class="qr-mini" src="{{.QRURL}}" alt="二维码" loading="lazy" onclick="zoom('{{.QRURL}}')">
       </div>
+      <div class="actions" style="margin-top:8px">
+        <form method="post" action="/admin/action">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="op" value="user.claim"><input type="hidden" name="name" value="{{.Name}}">
+          <button class="btn small" type="submit">{{if .HasClaim}}重新生成一次性领取链接{{else}}生成一次性领取链接{{end}}</button>
+        </form>
+        {{if .HasClaim}}{{if .ClaimUsed}}<span class="tag off">已领取 {{.ClaimUsedAt}}{{if .ClaimUsedIP}} · {{.ClaimUsedIP}}{{end}}</span>{{else}}<span class="tag warn">领取链接未使用 · 有效期至 {{.ClaimExpires}}</span>{{end}}{{end}}
+      </div>
+      {{if .ClaimURL}}
+      <div class="copybox">
+        <code id="claim-{{.Name}}">{{.ClaimURL}}</code>
+        <button class="btn small" type="button" onclick="copyText(document.getElementById('claim-{{.Name}}').textContent, this)">复制领取链接</button>
+      </div>
+      {{end}}
     </div>
     {{end}}
   </div>
@@ -212,6 +226,7 @@
       <div class="card-head">
         <span class="name">{{.Name}}</span>
         <span class="tag {{if eq .Kind "windows"}}win{{else}}gw{{end}}">{{.KindLabel}}</span>
+        {{if .Bound}}<span class="tag ok">已绑定设备</span>{{else}}<span class="tag warn">未绑定 · 首次上线自动绑定</span>{{end}}
         {{if .AllowLAN}}<span class="tag lan">允许访问本地局域网</span>{{end}}
         {{if .KeyMissing}}<span class="tag off">密钥缺失</span>{{end}}
       </div>
@@ -221,15 +236,23 @@
             <span>隧道地址</span><span class="chips"><span class="chip">{{.TunnelIP}}</span></span>
             <span>所在局域网</span><span class="chips">{{range .LANCIDRs}}<span class="chip">{{.}}</span>{{end}}{{if not .LANCIDRs}}<span>未登记</span>{{end}}</span>
             <span>远端网段</span><span class="chips">{{range .Routes}}<span class="chip">{{.}}</span>{{end}}</span>
+            {{if .Bound}}<span>设备绑定于</span><span>{{.BoundAt}}（设备密钥 Ed25519）</span>{{end}}
           </div>
         </div>
         {{if .InviteOK}}<img class="qr-mini" src="{{.QRURL}}" alt="邀请二维码" loading="lazy" onclick="zoom('{{.QRURL}}')">{{end}}
       </div>
+      {{if not .Bound}}<div class="tip" style="margin:8px 0 0">邀请内含<b>一次性激活码</b>：新客户端首次启动时激活并绑定本机设备密钥，之后该邀请对其它设备失效。</div>{{end}}
       <div class="copybox">
         <code id="sync-{{.Name}}">{{.SyncCmd}}</code>
         <button class="btn small" type="button" onclick="copyText(document.getElementById('sync-{{.Name}}').textContent, this)">复制同步命令</button>
       </div>
       <div class="actions">
+        {{if .Bound}}
+        <form method="post" action="/admin/action" onsubmit="return confirm('解绑 {{.Name}} 当前设备？原设备将无法上线，并生成新的激活码，请重新下载邀请发给新设备。')">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="op" value="site.unbind"><input type="hidden" name="name" value="{{.Name}}">
+          <button class="btn small primary" type="submit">解绑设备 / 重发邀请</button>
+        </form>
+        {{end}}
         {{if .InviteOK}}<a class="btn small primary" href="{{.DownloadURL}}">下载邀请文件 .cqlan</a>
         <button class="btn small" type="button" onclick="copyText({{printf "%q" .InviteLink}}, this)">复制 cqlan://</button>{{end}}
         <form method="post" action="/admin/action" onsubmit="return confirm('轮换 {{.Name}} 的路由同步 token？站点需更新脚本里的 token 才能继续同步路由。')">

@@ -38,6 +38,8 @@
 | `allow_lan` | 允许虚拟局域网内其他设备访问本机所在 LAN |
 | `lan_cidrs` | 本机 LAN 网段（可空，开启 allow_lan 时自动识别/上报） |
 | `issued_at` | 签发时间（审计，不参与校验） |
+| `activation_url` | 可选。一次性设备激活接口（如 `http://198712161.xyz:18088/api/activate`） |
+| `activation_token` | 可选。一次性激活码；客户端首次启动时连同本机生成的 Ed25519 公钥提交，成功即绑定该设备，激活码作废 |
 
 ### 文本链接
 

@@ -30,9 +30,13 @@ var portalHTML string
 //go:embed admin.html
 var adminHTML string
 
+//go:embed claim.html
+var claimHTML string
+
 var (
 	portalTmpl = template.Must(template.New("portal").Parse(portalHTML))
 	adminTmpl  = template.Must(template.New("admin").Parse(adminHTML))
+	claimTmpl  = template.Must(template.New("claim").Parse(claimHTML))
 )
 
 // Server is the cqlan HTTP server.
@@ -92,6 +96,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/portal/", s.handlePortalSub)
 	mux.HandleFunc("/api/routes/", s.handleRoutes)
 	mux.HandleFunc("/api/status", s.handleStatus)
+	mux.HandleFunc("/api/activate", s.handleActivate)
+	mux.HandleFunc("/claim/", s.handleClaim)
 	s.mountAdmin(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {
@@ -113,7 +119,7 @@ func (s *Server) Handler() http.Handler {
 // be reached from the internet through the port mapping (18088 -> 8088).
 func isPublicPath(p string) bool {
 	return p == "/healthz" || p == "/portal" || strings.HasPrefix(p, "/portal/") || strings.HasPrefix(p, "/sub/") ||
-		strings.HasPrefix(p, "/api/routes/") || strings.HasPrefix(p, "/downloads/")
+		strings.HasPrefix(p, "/api/routes/") || strings.HasPrefix(p, "/downloads/") || p == "/api/activate" || strings.HasPrefix(p, "/claim/")
 }
 
 // isPrivateClient reports whether the request comes from loopback, LAN or VPN space.

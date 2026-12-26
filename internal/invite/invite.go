@@ -41,6 +41,11 @@ type Invite struct {
 	AllowLAN    bool     `json:"allow_lan"`
 	LANCIDRs    []string `json:"lan_cidrs,omitempty"`
 	IssuedAt    string   `json:"issued_at"`
+	// One-time device activation (gateway clients): on first run the client
+	// posts this token plus its locally generated Ed25519 public key to
+	// activation_url. The token is consumed and the site is bound to that key.
+	ActivationURL   string `json:"activation_url,omitempty"`
+	ActivationToken string `json:"activation_token,omitempty"`
 }
 
 // FromSite builds an invite for a configured site using the given key (hex PSK).
@@ -176,6 +181,14 @@ func (i Invite) Validate() error {
 	for _, r := range i.LANCIDRs {
 		if !isCIDR(r) {
 			errs = append(errs, "invalid lan_cidr "+r)
+		}
+	}
+	if i.ActivationURL != "" || i.ActivationToken != "" {
+		if i.ActivationToken == "" || len(i.ActivationToken) < 16 {
+			errs = append(errs, "activation_token invalid")
+		}
+		if !strings.HasPrefix(i.ActivationURL, "http://") && !strings.HasPrefix(i.ActivationURL, "https://") {
+			errs = append(errs, "activation_url must be http(s)")
 		}
 	}
 	if i.MTU != 0 && (i.MTU < 1280 || i.MTU > 1500) {

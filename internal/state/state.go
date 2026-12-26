@@ -21,17 +21,20 @@ type SubStat struct {
 }
 
 type Data struct {
-	Version    int                 `json:"version"`
-	Rev        int64               `json:"rev"`
-	SiteTokens map[string]string   `json:"site_tokens"`
-	SubStats   map[string]*SubStat `json:"sub_stats,omitempty"`
+	Version     int                    `json:"version"`
+	Rev         int64                  `json:"rev"`
+	SiteTokens  map[string]string      `json:"site_tokens"`
+	SubStats    map[string]*SubStat    `json:"sub_stats,omitempty"`
+	SiteDevices map[string]*SiteDevice `json:"site_devices,omitempty"`
+	UserClaims  map[string]*UserClaim  `json:"user_claims,omitempty"`
 }
 
 // Store is a concurrency-safe view of state.json.
 type Store struct {
-	mu   sync.Mutex
-	path string
-	data Data
+	mu    sync.Mutex
+	path  string
+	data  Data
+	mtime time.Time
 }
 
 func New(path string) (*Store, error) {
@@ -46,10 +49,13 @@ func (s *Store) load() error {
 	b, err := os.ReadFile(s.path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			s.data = Data{Version: 1, SiteTokens: map[string]string{}, SubStats: map[string]*SubStat{}}
+			s.data = Data{Version: 1, SiteTokens: map[string]string{}, SubStats: map[string]*SubStat{}, SiteDevices: map[string]*SiteDevice{}, UserClaims: map[string]*UserClaim{}}
 			return nil
 		}
 		return err
+	}
+	if fi, serr := os.Stat(s.path); serr == nil {
+		s.mtime = fi.ModTime()
 	}
 	var d Data
 	if err := json.Unmarshal(b, &d); err != nil {
@@ -64,13 +70,28 @@ func (s *Store) load() error {
 	if d.SubStats == nil {
 		d.SubStats = map[string]*SubStat{}
 	}
+	if d.SiteDevices == nil {
+		d.SiteDevices = map[string]*SiteDevice{}
+	}
+	if d.UserClaims == nil {
+		d.UserClaims = map[string]*UserClaim{}
+	}
 	s.data = d
 	return nil
 }
 
 // snapshot returns a deep copy of the data.
 func (s *Store) snapshot() Data {
-	out := Data{Version: s.data.Version, Rev: s.data.Rev, SiteTokens: map[string]string{}, SubStats: map[string]*SubStat{}}
+	out := Data{Version: s.data.Version, Rev: s.data.Rev, SiteTokens: map[string]string{}, SubStats: map[string]*SubStat{},
+		SiteDevices: map[string]*SiteDevice{}, UserClaims: map[string]*UserClaim{}}
+	for k, v := range s.data.SiteDevices {
+		c := *v
+		out.SiteDevices[k] = &c
+	}
+	for k, v := range s.data.UserClaims {
+		c := *v
+		out.UserClaims[k] = &c
+	}
 	for k, v := range s.data.SiteTokens {
 		out.SiteTokens[k] = v
 	}
@@ -87,13 +108,56 @@ func (s *Store) saveLocked() error {
 		return err
 	}
 	b = append(b, '\n')
-	return config.WriteFileAtomic(s.path, b, 0o600)
+	if err := config.WriteFileAtomic(s.path, b, 0o600); err != nil {
+		return err
+	}
+	if fi, err := os.Stat(s.path); err == nil {
+		s.mtime = fi.ModTime()
+	}
+	return nil
+}
+
+// reloadLocked re-reads state.json when another process (CLI, etc.) changed it.
+func (s *Store) reloadLocked() {
+	fi, err := os.Stat(s.path)
+	if err != nil {
+		return
+	}
+	if !s.mtime.IsZero() && fi.ModTime().Equal(s.mtime) {
+		return
+	}
+	b, err := os.ReadFile(s.path)
+	if err != nil {
+		return
+	}
+	var d Data
+	if err := json.Unmarshal(b, &d); err != nil {
+		return
+	}
+	if d.Version == 0 {
+		d.Version = 1
+	}
+	if d.SiteTokens == nil {
+		d.SiteTokens = map[string]string{}
+	}
+	if d.SubStats == nil {
+		d.SubStats = map[string]*SubStat{}
+	}
+	if d.SiteDevices == nil {
+		d.SiteDevices = map[string]*SiteDevice{}
+	}
+	if d.UserClaims == nil {
+		d.UserClaims = map[string]*UserClaim{}
+	}
+	s.data = d
+	s.mtime = fi.ModTime()
 }
 
 // Save persists the current state.
 func (s *Store) Save() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	return s.saveLocked()
 }
 
@@ -101,6 +165,7 @@ func (s *Store) Save() error {
 func (s *Store) Rev() int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	return s.data.Rev
 }
 
@@ -108,6 +173,7 @@ func (s *Store) Rev() int64 {
 func (s *Store) BumpRev() (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	s.data.Rev++
 	err := s.saveLocked()
 	return s.data.Rev, err
@@ -117,6 +183,7 @@ func (s *Store) BumpRev() (int64, error) {
 func (s *Store) EnsureSiteToken(site string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	if t, ok := s.data.SiteTokens[site]; ok && t != "" {
 		return t, nil
 	}
@@ -130,6 +197,7 @@ func (s *Store) EnsureSiteToken(site string) (string, error) {
 func (s *Store) RotateSiteToken(site string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	t := config.GenerateToken()
 	s.data.SiteTokens[site] = t
 	s.data.Rev++
@@ -140,6 +208,7 @@ func (s *Store) RotateSiteToken(site string) (string, error) {
 func (s *Store) SiteToken(site string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	return s.data.SiteTokens[site]
 }
 
@@ -147,6 +216,7 @@ func (s *Store) SiteToken(site string) string {
 func (s *Store) SiteByToken(tok string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	for name, t := range s.data.SiteTokens {
 		if t == tok && tok != "" {
 			return name
@@ -159,6 +229,7 @@ func (s *Store) SiteByToken(tok string) string {
 func (s *Store) DropSiteToken(site string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	if _, ok := s.data.SiteTokens[site]; !ok {
 		return nil
 	}
@@ -171,6 +242,7 @@ func (s *Store) DropSiteToken(site string) error {
 func (s *Store) TokenSeen(user, ua, ip string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	st := s.data.SubStats[user]
 	if st == nil {
 		st = &SubStat{}
@@ -187,6 +259,7 @@ func (s *Store) TokenSeen(user, ua, ip string) {
 func (s *Store) Stat(user string) SubStat {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	if st := s.data.SubStats[user]; st != nil {
 		return *st
 	}
