@@ -1272,7 +1272,7 @@ func cmdConfig(args []string) error {
 		fmt.Printf("set %s = %s\n", args[1], args[2])
 		return nil
 	case "get":
-		if len(args) != 2 {
+		if len(args) < 2 {
 			return errors.New("usage: cqlan config get <key>")
 		}
 		fs := flag.NewFlagSet("config get", flag.ContinueOnError)
