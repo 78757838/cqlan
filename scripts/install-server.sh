@@ -172,9 +172,13 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 download() { # url out
-  if have curl; then curl -fsSL --connect-timeout 20 --retry 2 -o "$2" "$1";
-  elif have wget; then wget -q -T 20 -O "$2" "$1";
-  else echo "error: need curl or wget" >&2; return 1; fi
+  if have curl; then
+    curl -fsSL --connect-timeout 20 --retry 3 --retry-delay 2 --speed-limit 4096 --speed-time 30 -o "$2" "$1"
+  elif have wget; then
+    wget -q -T 25 -t 2 -O "$2" "$1"
+  else
+    echo "error: need curl or wget" >&2; return 1
+  fi
 }
 
 detect_default_iface() {
@@ -192,7 +196,7 @@ ensure_deps() {
   for c in ip tar; do
     if ! have "$c"; then missing="$missing $c"; need_apt=1; fi
   done
-  if ! have curl && ! have wget; then missing="$missing curl"; need_apt=1; fi
+  if ! have curl; then missing="$missing curl ca-certificates"; need_apt=1; fi
   if ! have iptables && ! have nft; then missing="$missing iptables"; need_apt=1; fi
   if [ "$need_apt" = "0" ]; then return 0; fi
   if have apt-get && [ -z "$LOCAL_DIR" ]; then
