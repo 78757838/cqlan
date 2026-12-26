@@ -218,10 +218,10 @@
     {{end}}
   </div>
   {{else}}
-  <div class="empty">还没有终端用户。在服务端执行 <code>cqlan user add &lt;名字&gt;</code> 后刷新本页。</div>
+  <div class="empty">还没有 Karing 用户。管理员可在管理后台「Karing 用户」里添加。</div>
   {{end}}
 
-  <h2 class="sec"><span class="bar"></span>站点与 Windows 客户端 <small>固定站点（路由器 / NAS / 飞牛）与 Windows 高速通道</small></h2>
+  <h2 class="sec"><span class="bar"></span>内网站点与 Windows 网关 <small>路由器 / NAS / 飞牛 把所在局域网接入组网 · Windows 电脑可作网关</small></h2>
   {{if .Sites}}
   <div class="grid two">
     {{range .Sites}}
@@ -275,7 +275,7 @@
     {{end}}
   </div>
   {{else}}
-  <div class="empty">还没有登记站点。在服务端执行 <code>cqlan site add &lt;名字&gt; --kind windows --lan-cidr 192.168.1.0/24</code>。</div>
+  <div class="empty">还没有登记内网站点。管理员可在管理后台「内网站点」里添加。</div>
   {{end}}
 
   <h2 class="sec"><span class="bar"></span>下载 <small>客户端与安装包</small></h2>

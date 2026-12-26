@@ -273,7 +273,7 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 		remark := strings.TrimSpace(r.PostFormValue("remark"))
 		cfg, err = s.mutateConfig(func(c *config.Config) error {
 			if !nameRe.MatchString(name) {
-				return fmt.Errorf("用户名需为字母/数字/._-，最长 32 位")
+				return fmt.Errorf("名称需为字母/数字/._-，最长 32 位")
 			}
 			if c.UserByName(name) != nil {
 				return fmt.Errorf("用户 %q 已存在", name)
@@ -297,7 +297,7 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 			})
 			return nil
 		})
-		message = "已添加用户 " + name
+		message = "已添加 Karing 用户 " + name
 	case "user.disable", "user.enable":
 		cfg, err = s.mutateConfig(func(c *config.Config) error {
 			u := c.UserByName(name)
@@ -308,9 +308,9 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 			return nil
 		})
 		if op == "user.disable" {
-			message = "已禁用用户 " + name
+			message = "已禁用 Karing 用户 " + name
 		} else {
-			message = "已启用用户 " + name
+			message = "已启用 Karing 用户 " + name
 		}
 	case "user.rotate":
 		cfg, err = s.mutateConfig(func(c *config.Config) error {
@@ -322,7 +322,7 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 			u.Token = config.GenerateToken()
 			return nil
 		})
-		message = "已轮换用户 " + name + " 的 UUID 与订阅 token"
+		message = "已轮换 Karing 用户 " + name + " 的 UUID 与订阅 token"
 	case "user.rm":
 		cfg, err = s.mutateConfig(func(c *config.Config) error {
 			for i, u := range c.Users {
@@ -333,7 +333,7 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 			}
 			return fmt.Errorf("用户 %q 不存在", name)
 		})
-		message = "已删除用户 " + name
+		message = "已删除 Karing 用户 " + name
 	case "site.add":
 		kind := r.PostFormValue("kind")
 		if kind == "" {
@@ -347,7 +347,7 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 		keyPath := filepath.Join(filepath.Dir(s.cfgPath), "keys", name+".key")
 		cfg, err = s.mutateConfig(func(c *config.Config) error {
 			if !nameRe.MatchString(name) {
-				return fmt.Errorf("站点名需为字母/数字/._-，最长 32 位")
+				return fmt.Errorf("站点名称需为字母/数字/._-，最长 32 位")
 			}
 			if c.SiteByName(name) != nil {
 				return fmt.Errorf("站点 %q 已存在", name)
@@ -382,7 +382,7 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 			})
 			return nil
 		})
-		message = "已添加站点 " + name + "，邀请已生成"
+		message = "已添加内网站点 " + name + "，邀请已生成"
 		ensureSiteToken = true
 	case "site.rm":
 		keyFile := ""
@@ -404,7 +404,7 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 			}
 			_ = s.st.DropSiteToken(name)
 		}
-		message = "已删除站点 " + name
+		message = "已删除内网站点 " + name
 	case "site.setlan":
 		lan := splitList(r.PostFormValue("lan_cidrs"))
 		cfg, err = s.mutateConfig(func(c *config.Config) error {
@@ -420,14 +420,14 @@ func (s *Server) handleAdminAction(w http.ResponseWriter, r *http.Request, c *co
 			site.LANCIDRs = config.DedupCIDRs(lan)
 			return nil
 		})
-		message = "已更新站点 " + name + " 的 LAN 网段"
+		message = "已更新内网站点 " + name + " 的局域网网段"
 	case "site.rotatetoken":
 		if c.SiteByName(name) == nil {
 			err = fmt.Errorf("站点 %q 不存在", name)
 			break
 		}
 		_, err = s.st.RotateSiteToken(name)
-		message = "已轮换站点 " + name + " 的路由同步 token"
+		message = "已轮换内网站点 " + name + " 的路由同步 token"
 	default:
 		err = fmt.Errorf("未知操作 %q", op)
 	}
@@ -641,7 +641,7 @@ func (s *Server) buildAdminData(c *config.Config, r *http.Request) adminData {
 			Routes:     c.EffectiveUserRoutes(u),
 			SubURL:     sub.SubscriptionURL(base, u.Token),
 			InstallURL: sub.InstallURL(base, c, u),
-			QRURL:      base + "/admin/qr/" + url.PathEscape(u.Name) + ".png?kind=install",
+			QRURL:      "/admin/qr/" + url.PathEscape(u.Name) + ".png?kind=install",
 		}
 		if ok, why := config.UserActive(u, time.Now()); !ok {
 			au.Active = false
@@ -670,9 +670,9 @@ func (s *Server) buildAdminData(c *config.Config, r *http.Request) adminData {
 			Token: s.st.SiteToken(site.Name),
 		}
 		if site.Kind == "windows" {
-			as.KindLabel = "Windows 客户端"
+			as.KindLabel = "Windows 网关"
 		} else {
-			as.KindLabel = "固定站点"
+			as.KindLabel = "内网站点"
 		}
 		if _, err := os.Stat(site.KeyFile); err != nil {
 			as.KeyMissing = true
@@ -681,8 +681,8 @@ func (s *Server) buildAdminData(c *config.Config, r *http.Request) adminData {
 			link, lerr := inv.Link()
 			as.InviteOK = lerr == nil
 			as.InviteLink = link
-			as.QRURL = base + "/admin/qr/" + url.PathEscape(site.Name) + ".png?kind=invite"
-			as.DownloadURL = base + "/admin/site/" + url.PathEscape(site.Name) + ".cqlan"
+			as.QRURL = "/admin/qr/" + url.PathEscape(site.Name) + ".png?kind=invite"
+			as.DownloadURL = "/admin/site/" + url.PathEscape(site.Name) + ".cqlan"
 		}
 		if as.Token != "" {
 			as.RoutesURL = base + "/api/routes/" + as.Token

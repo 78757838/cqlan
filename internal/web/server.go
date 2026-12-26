@@ -320,7 +320,7 @@ func (s *Server) buildPortalData(cfg *config.Config) portalData {
 			Status:     "正常",
 			SubURL:     sub.SubscriptionURL(base, u.Token),
 			InstallURL: sub.InstallURL(base, cfg, u),
-			QRURL:      base + "/portal/qr/" + url.PathEscape(u.Name) + ".png?kind=install",
+			QRURL:      "/portal/qr/" + url.PathEscape(u.Name) + ".png?kind=install",
 			Expires:    sub.ExpiresText(u),
 			Routes:     cfg.EffectiveUserRoutes(u),
 		}
@@ -358,9 +358,9 @@ func (s *Server) buildPortalData(cfg *config.Config) portalData {
 			RoutesToken: s.st.SiteToken(site.Name),
 		}
 		if site.Kind == "windows" {
-			ps.KindLabel = "Windows 客户端"
+			ps.KindLabel = "Windows 网关"
 		} else {
-			ps.KindLabel = "固定站点"
+			ps.KindLabel = "内网站点"
 		}
 		if _, err := os.Stat(site.KeyFile); err != nil {
 			ps.KeyMissing = true
@@ -368,9 +368,9 @@ func (s *Server) buildPortalData(cfg *config.Config) portalData {
 			inv := invite.FromSite(cfg, site, strings.TrimSpace(string(key)))
 			if link, err := inv.Link(); err == nil {
 				ps.InviteLink = link
-				ps.QRURL = base + "/portal/qr/" + url.PathEscape(site.Name) + ".png?kind=invite"
+				ps.QRURL = "/portal/qr/" + url.PathEscape(site.Name) + ".png?kind=invite"
 			}
-			ps.DownloadURL = base + "/portal/invite/" + url.PathEscape(site.Name) + ".cqlan"
+			ps.DownloadURL = "/portal/invite/" + url.PathEscape(site.Name) + ".cqlan"
 		}
 		if ps.RoutesToken != "" {
 			ps.RoutesURL = base + "/api/routes/" + ps.RoutesToken
@@ -395,7 +395,7 @@ func (s *Server) buildPortalData(cfg *config.Config) portalData {
 				d.Downloads = append(d.Downloads, portalDownload{
 					Name: e.Name(),
 					Size: humanSize(fi.Size()),
-					URL:  base + "/downloads/" + url.PathEscape(e.Name()),
+					URL:  "/downloads/" + url.PathEscape(e.Name()),
 				})
 			}
 			sort.SliceStable(d.Downloads, func(i, j int) bool { return d.Downloads[i].Name < d.Downloads[j].Name })
