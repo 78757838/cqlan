@@ -17,3 +17,43 @@
 - 注意事项：
   - 重新导入邀请（`cqgw import` / 状态页导入）会按邀请里的 `allow_lan` 重置开关；需要共享 LAN 的网关导入后再 `cqgw set allow_lan=true` 或在状态页打开。
   - 激活码一次性：已绑定的站点要重新邀请需先在后台「解绑设备」；重装后的新机器使用旧邀请会得到 403（应验证行为，客户端会保持待激活并周期性重试）。
+
+
+---
+
+## 家用 OpenWrt 实机测试（2026-12-30，rtl9617c / OpenWrt 0.9.2-beta）
+
+环境：重庆电信家用宽带后的主路由 `192.168.200.254`（`rtl9617c/generic`，aarch64_cortex-a55，kernel 6.18.55，apk 包管理，`OpenWrt 0.9.2-beta r0-79bc56c`，旁挂 OpenClash fake-ip），站点 `home-200.254`（tunnel `100.100.100.10/24`，服务端 CT127 v0.9.0，网关客户端 v0.10.0 arm64）。测试时间 2026-12-30 22:30–23:10（北京时间）。
+
+### 迁移与安装（通过）
+
+- 原环境是 legacy rawgre：`/usr/bin/rawgre` + `/etc/init.d/rawgre`（S96 自启 + 写死 3 条静态路由，无设备绑定）。
+- 迁移清理：`/etc/init.d/rawgre stop && disable` 并移走脚本（旧脚本 `start()` 里有 `pkill rawgre`，会杀掉新 cqgw 的隧道进程）；删除 `firewall.rawgre` zone 与两条 forwarding；旧 route-sync cron 一并清掉（旧 token 已作废返回 403）。
+- 离线安装：GitHub 直连约 12 KB/s，经 `gh-proxy.com` 镜像取回 `cqlan-v0.10.0-linux-arm64.tar.gz` 缓存到路由器后
+  `sh install-openwrt.sh --local-dir /tmp/cqtest --invite home.cqlan --allow-lan`：
+  - `apk --print-arch` = aarch64 → 映射 arm64，正确；脚本未用到本机缺失的 `base64`/`pkill`。
+  - 生成 `/usr/bin/cqgw`、`/usr/bin/rawgre`、`/etc/init.d/cqgw`（S92 procd respawn + respawn 3600/5）、`/etc/cqlan-gateway/…`，`S92cqgw`/`K10cqgw` 自启链接正确。
+  - 首次启动一次激活成功（`device.key.activated`，后台显示绑定于 2026-12-30T14:40:56Z），隧道建立后探测 `100.100.100.1` 5.8 ms，`rawgre0` 双向收发。
+- 两处需补的配置（导入后 status 的 `lan_if`/`lan_ip` 为空，`firewall_backend` 为空，allow_lan 规则未落地）：
+  - `cqgw set lan_if=br-lan lan_ip=192.168.200.254 srcif=pppoe-wan` 并重载后：`firewall_backend=fw4`，uci 生成 `cqlan_gw` zone（`masq=1`）+ `cqlan_gw→lan` forwarding，nft 出现 18 条 cqlan 规则。
+  - `/etc/hosts` 固定 `27.10.95.55 198712161.xyz`（否则 cqgw 走系统 DNS 拿到 OpenClash fake-ip `198.18.3.30`，路由同步/激活偶发 10 s 超时）。
+- 隧道恢复后从网关访问内网全部可达：`192.168.88.254:80` 200、`192.168.88.200:5001`(DSM) 200、`192.168.88.3:8006`(PVE) 301、`192.168.201.30:5666`(fnOS) 200；路由同步 `来源 sync, rev 29`。
+
+### 发现的服务端问题（阻断在用的一环，已临时规避）
+
+- 现象：网关激活绑定后 `/api/routes/<token>` 一律 403（新邀请里的 token 和之前的旧 token 都 403），后台页面显示 token 正常；同时网关 `rawgre0` RX 恒 0、服务端对 GRE 无任何回包。
+- 原因：服务端 `state.json` 磁盘版落后于内存（`site_tokens` 与新 `site_devices` 绑定不在盘上 / 被旧数据覆盖）。
+  - `Store.SiteByToken()` 每次都 `reloadLocked()` 读盘 → 找不到 token → 403；
+  - rawgre 服务端每 3 s 读 `state.json` 的 `site_devices` → 看不到新绑定 → 绑定站点把新客户端的设备签名帧静默丢弃（未回挑战包）。
+- 规避：后台对该站点点一次「轮换路由 token」（`RotateSiteToken` = reload + `saveLocked`，把内存整份写盘）→ 新 token 立即 200；约 3 s 内服务端 rawgre 加载到设备绑定，隧道随即建立。原因为服务端 `state.json` 多进程互写/落盘一致性，待修。
+
+### 重启自恢复测试（未通过，阻断在服务端）
+
+- 2026-12-30 22:56 重启路由器（`reboot`）。
+- 重启后客户端侧全部正常：`cqgw`（S92）与 `rawgre` 自启、配置/设备密钥/激活状态保留、`lan_if=br-lan` 与 fw4 规则自动重放、路由同步成功（`来源 sync, rev 29`，4 条路由均下表）。
+- 但隧道未重建：`rawgre0` RX 恒 0；客户端每 10 s 发设备认证请求，`tcpdump -i pppoe-wan "host 27.10.95.55"` 只有出向 GRE（`123.145.x.x → 27.10.95.55`），服务端零回包；`ping 100.100.100.1` / `192.168.88.254` 全丢包。
+- 已排除：
+  - PPPoE 重拨换 IP（`123.145.227.193` → `123.145.208.138` → `123.145.81.60`）无效；
+  - 后台触发服务端 rawgre 重启（改 LAN 网段使 `rawgre-server.conf` 变化，后台回显「rawgre: 已更新站点并重启（隧道瞬断数秒）」）无效；
+  - `/api/routes` 始终 200（该 token 落盘正常）。
+- 结论：OpenWrt 网关端自启、配置持久化、fw4 规则重放、路由同步均已通过；**重启后隧道重建失败，需服务端排查 rawgre hub**（服务是否存活、重启后 srcif 源地址解析、绑定加载/应答路径）。
