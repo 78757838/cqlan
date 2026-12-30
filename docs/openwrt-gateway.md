@@ -56,4 +56,17 @@
   - PPPoE 重拨换 IP（`123.145.227.193` → `123.145.208.138` → `123.145.81.60`）无效；
   - 后台触发服务端 rawgre 重启（改 LAN 网段使 `rawgre-server.conf` 变化，后台回显「rawgre: 已更新站点并重启（隧道瞬断数秒）」）无效；
   - `/api/routes` 始终 200（该 token 落盘正常）。
-- 结论：OpenWrt 网关端自启、配置持久化、fw4 规则重放、路由同步均已通过；**重启后隧道重建失败，需服务端排查 rawgre hub**（服务是否存活、重启后 srcif 源地址解析、绑定加载/应答路径）。
+- 初步结论（23:15）：OpenWrt 网关端自启、配置持久化、fw4 规则重放、路由同步均已通过；重启后隧道重建失败。
+
+### 后续排查与恢复（23:18，补充）
+
+- 登录服务端宿主：PVE 主机 `r720xd`（`192.168.88.3`）→ CT 127（hostname `speedtest`，`192.168.88.61`，网关 `192.168.88.254`）内运行 `rawgre.service`（`/usr/local/bin/rawgre -mode server -iface rawgre0 -srcif eth0 -peers-config /etc/rawgre-server.conf -keepalive 10s -v`）、`cqlan serve`、`sing-box`。
+- 服务端日志：
+  - `15:08:28 UTC` 服务端 rawgre 被后台操作重启，`outer src 0.0.0.0 -> 192.168.88.61`，`peers=3`；
+  - `15:09–15:17` `stats ... home-200.254=0.0.0.0`（**服务端完全没收到 home 的 GRE 包**）；
+  - `15:18:03` 起开始收到：先一条 `peer home-200.254: drop frame with bad session tag from 192.168.88.254`，随后每约 10 s `server peer home-200.254 device authenticated from 192.168.88.254`，`15:18:28` `stats in=2 out=2`，隧道恢复。
+- 服务端看到的 home 外层源地址是 **192.168.88.254**（88 侧 OpenWrt 网关对发往 CT 127 的 proto 47 做了 NAT/masquerade）；`/api/routes` 请求来源同样是 192.168.88.254。
+- 23:18 恢复后复测：家庭网关 `探测 100.100.100.1 = 6.1 ms`、`路由 sync rev 32`；从路由器访问 `88.254:80=200`、`88.200:5001=200`、`88.3:8006=301`、`201.30:5666=200`；`rawgre0` RX 持续增长（20 s +942 B），稳定。
+- 修正后的结论：
+  - OpenWrt 网关端重启自恢复能力本身 OK（自启、配置/密钥保持、fw4 规则重放、路由同步全自动）；
+  - 重启后约 21 分钟不通分两段：① 服务端 `state.json` 落盘不一致导致绑定/token 失效（已在上文记录，待服务端修复）；② 服务端 rawgre 重启后的约 10 分钟里收不到 home 的 GRE（`15:08:28`→`15:18:03`），疑似 88 侧 OpenWrt（`192.168.88.254`）对 proto 47 的 conntrack/NAT 旧条目未失效（generic protocol 超时），建议对 proto 47 做 `notrack`/无状态转发，或服务端 rawgre 重启时清相关 conntrack 条目；此条未最终证实，待服务端继续验证。
