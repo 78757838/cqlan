@@ -7,7 +7,7 @@
 - [ ] **HTTPS 门户与后台**：当前 `http://198712161.xyz:18088` 为明文（Basic 口令、登录 Cookie、订阅 token 可被嗅探）；443 已被 sing-box REALITY 占用。方案：Caddy/Nginx 在 8443 反代并自动签发 Let's Encrypt（或 Cloudflare 代理），`portal_url` 改为 https；同时把 admin 口令换强口令、`/admin/login` 加失败限速/防爆破。
 - [ ] **三台旧网关客户端升级并启用设备绑定**：home 已于 2026-12-30 升级 cqgw 0.10.0 并绑定（见 docs/openwrt-gateway.md）；nas / fnos 仍为 legacy PSK 未绑定。
 - [ ] **站点路由同步（S2）落地**：home 由 cqgw 内置路由同步（`routes_url`）取代脚本 + cron，2026-12-30 实测 `来源 sync, rev 29` 正常；88/NAS/飞牛 仍待部署；状态页显示同步状态已有（`routes_source/routes_rev`）。
-- [ ] **state.json 落盘一致性与重启后隧道重建**（2026-12-30 家用 OpenWrt 实测）：新激活的设备绑定/新路由 token 不在磁盘 state.json 上 → `/api/routes` 403、rawgre 服务端读不到绑定而静默丢包；「轮换路由 token」强制落盘后恢复。另：网关重启后隧道未重建（客户端自启/配置/路由同步均正常，服务端 rawgre 对设备认证请求零回包，待排查 hub 存活/源地址解析）。详见 docs/openwrt-gateway.md。
+- [ ] **state.json 落盘一致性与服务端 NAT/conntrack 中断恢复**（2026-12-30 家用 OpenWrt 实测）：① 新激活的设备绑定/新路由 token 不在磁盘 state.json 上 → `/api/routes` 403、rawgre 服务端读不到绑定而静默丢包；「轮换路由 token」强制落盘后恢复（待改 state 落盘一致性）。② 家用网关重启后客户端自启/配置/fw4/路由同步全自动正常，但服务端 rawgre 重启后约 10 分钟收不到 home 的 GRE（CT127 `stats home=0.0.0.0`，之后自行恢复；服务端看到 home 外层源为 88 侧 OpenWrt NAT 地址 192.168.88.254），疑似 88 侧 proto 47 的 conntrack/NAT 旧条目超时，建议 proto 47 notrack/无状态转发或重启时清 conntrack。详见 docs/openwrt-gateway.md。
 - [ ] **备份 / 恢复 / 升级命令**：`cqlan backup [--out]`、`cqlan restore`、`cqlan upgrade`；备份内容含 `server.yaml`、keys、`state.json`、sing-box config；备份同步一份到 NAS/异地。
 
 ## P1 管理后台 / 运维体验
