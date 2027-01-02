@@ -17,6 +17,7 @@
 - `downloadNote(name)` 推断每个文件的说明；`luci-app-cqlan-*.apk` / `.ipk`、`cqlan.rsa.pub`、`SHA256SUMS` 有专门文案。
 - 下载目录中的 `CHANGELOG.md` 会被渲染成页面「最近更新」区块（最多 40 行，`html/template` 自动转义），且不会重复出现在下载列表里。**因此把台账同步到下载目录，就等于把进度发布到页面**，无需重新编译服务端。
 - 只在下载目录放文件，不重启服务、不影响现网隧道；旧版服务端（v0.9.0）不会显示「最近更新」区块，但下载列表仍会立即刷新。
+- 2027-01-02 已把生产 CT127 升级到 v0.10.1：页脚显示 `服务端版本 v0.10.1`，「最近更新」区块渲染本台账；升级过程见下「生产服务端升级」节。
 
 ## 一键同步
 
@@ -77,8 +78,30 @@ python H:/tools/cq-lan/scripts/gh_release_upload.py v0.10.1 <额外资产...>
 - 本机 `http_proxy=127.0.0.1:52891` 会拦 88 网段与 GitHub，所有命令前先 `unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY`；GitHub 偶发 `Failed to connect to github.com:443`，用 `curl --retry 5 --retry-all-errors` 或稍后重试。
 - `git push origin <tag>` 失败而 `api.github.com` 可用时，可用 REST API 创建 tag ref：`POST /repos/78757838/cqlan/git/refs`，body `{"ref":"refs/tags/v0.10.1","sha":"<commit>"}`，返回 201 即触发 `release.yml`（与 push tag 等价）。
 - 细粒度 PAT 无 `actions:write` 时 `workflow_dispatch` 返回 `403 Resource not accessible by personal access token`，改用 `--rolling` 直接刷新 `luci-app-latest`。
+- PVE SSH（`198712161.xyz:18022`）有间歇访问控制：banner 会返回 `Not allowed at this time`，连续登录报 `Error reading SSH protocol banner`。`ct127_put_batch.py` 与 `ct127_upgrade.py` 都用单会话 + 探测等待（`--wait N`）规避；不要拆成多个 SSH 连接。
 
-## ⚠️ 需要单独确认的操作
+## 生产服务端升级（2027-01-02 已执行，v0.9.0 → v0.10.1）
 
-- **生产 CT127 服务端升级**：替换 `/usr/local/bin/cqlan`（或 unit 指定的路径）并 `systemctl restart cqlan` 会短暂中断现网三站点隧道，且页脚版本号才会变成新版。属于影响面大的操作，先讲后果并等确认再执行；仅同步下载目录不需要升级。
-- **门户页面模板/逻辑改动**：需 `go test ./...` → 编译 `GOOS=linux GOARCH=amd64 go build -ldflags "-X main.Version=<ver>" ./cmd/cqlan` → 上传二进制 → 重启服务，同样按上条处理。
+脚本 `H:/tools/cq-lan/scripts/ct127_upgrade.py`，把等待 SSH 窗口、预检、上传、替换、重启验证、失败自动回滚收进**单个 PVE SSH 会话**：
+
+```bash
+cd H:/tools/cq-lan && unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
+# 只读预检（打印 ExecStart 路径 / 当前版本 / 服务与健康 / rawgre / 磁盘 / 下载目录）
+python scripts/ct127_upgrade.py --preflight-only
+# 正式升级（--bin 默认 cqlan/build/cqlan-0.10.1-linux-amd64）
+python scripts/ct127_upgrade.py --version 0.10.1 --wait 600
+```
+
+关键约束（都已在脚本内实现）：
+- 二进制路径由 `systemctl cat cqlan` 的 `ExecStart` 自动解析，不写死；升级前备份到 `<BIN>.v090.bak`，已存在则不覆盖。
+- 替换用**同目录 `mv` 原子重命名**，不用 `cp` 覆盖正在运行的可执行文件（`ETXTBSY: Text file busy`）。
+- 上传后先断言 staged 文件 sha256 与本地一致、`--version` 含目标版本，才动现网二进制。
+- 重启后逐项验证：`systemctl is-active cqlan`、`/healthz`、`--version`、门户页脚版本、「最近更新」区块、`rawgre` 与 `rawgre0` 流量；**任一失败自动回滚备份并重启**，打印 `ROLLBACK_DONE`。
+- `pct exec` 的非交互 bash 的 PATH 不含 `/usr/local/bin`，脚本内一律用绝对路径 `$BIN --version`。
+- 日志落 `H:/tools/cq-lan/_check/ct127-upgrade.log`。
+
+本次实测：`/usr/local/bin/cqlan` v0.9.0（8,646,808 B）→ v0.10.1（8,659,096 B，sha256 `1b36a0d55ad2020e47028ba59a85d4d2283e5757f489b6fb7595b8418c916774`），`HEALTH_OK=1`、`NEW_VERSION=cqlan 0.10.1`、`PORTAL_FOOTER=服务端版本 v0.10.1`、`PORTAL_RECENT=3`、`RAWGRE=active`、`UPGRADE_OK`。
+
+## ⚠️ 影响面大的操作（先讲后果再执行）
+
+- **生产 CT127 服务端升级 / 门户模板逻辑改动**：替换二进制并 `systemctl restart cqlan` 会短暂中断现网三站点隧道；模板改动需 `go test ./...` → `GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.Version=<ver>" -o build/<bin> ./cmd/cqlan` → 走上面的升级脚本。仅同步下载目录不需要重启服务。
