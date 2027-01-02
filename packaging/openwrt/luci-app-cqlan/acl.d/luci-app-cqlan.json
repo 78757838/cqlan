@@ -1,0 +1,17 @@
+{
+	"luci-app-cqlan": {
+		"description": "Grant access to the CQ-LAN gateway status and configuration page",
+		"read": {
+			"file": {
+				"/usr/bin/cqgw": [ "exec" ]
+			}
+		},
+		"write": {
+			"file": {
+				"/usr/bin/cqgw": [ "exec" ],
+				"/etc/init.d/cqgw": [ "exec" ],
+				"/tmp/cqlan-invite.json": [ "write" ]
+			}
+		}
+	}
+}

@@ -20,7 +20,7 @@ INVITE=""
 LINK=""
 CONFIG_DIR="/etc/cqlan-gateway"
 LOCAL_DIR=""
-WEB_LISTEN="0.0.0.0:8099"
+WEB_LISTEN="127.0.0.1:8099"
 WEB_PASSWORD=""
 ALLOW_LAN=""
 NO_START=0
@@ -46,7 +46,8 @@ Options:
   --link cqlan://...   invite link instead of a file
   --allow-lan          share this router's LAN with the virtual network (recommended for routers)
   --no-allow-lan       only allow remote access to the router itself
-  --web-listen ADDR    status page listen (default 0.0.0.0:8099)
+  --web-listen ADDR    status page listen (default 127.0.0.1:8099, loopback only;
+                       the LuCI page "服务 → CQ-LAN 网关" is the main UI)
   --web-password PW    HTTP Basic password for the status page (user admin)
   --config-dir DIR     default /etc/cqlan-gateway
   --local-dir DIR      offline binaries (cqgw, rawgre) instead of GitHub Releases
@@ -247,7 +248,11 @@ else
   say "= --no-start: start later with: /etc/init.d/cqgw start"
 fi
 say ""
-say "Status page : http://<router-LAN-IP>:${WEB_LISTEN##*:}/   (listening on $WEB_LISTEN)"
+case "$WEB_LISTEN" in
+  127.0.0.1:*|localhost:*) say "Status page : http://$WEB_LISTEN/   (loopback only)" ;;
+  *) say "Status page : http://<router-LAN-IP>:${WEB_LISTEN##*:}/   (listening on $WEB_LISTEN)" ;;
+esac
+say "LuCI page   : 服务 → CQ-LAN 网关   (install: sh packaging/openwrt/luci-app-cqlan/install.sh on the router)"
 say "CLI         : cqgw status --config $CFG"
-say "              cqgw set --config $CFG allow_lan=true   # or use the status page"
+say "              cqgw set --config $CFG allow_lan=true   # or use the LuCI page"
 say "If allow_lan=on, the router shares its LAN with the virtual network via fw4 zone cqlan_gw."

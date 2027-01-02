@@ -1,0 +1,13 @@
+{
+	"admin/services/cqlan": {
+		"title": "CQ-LAN 网关",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "cqlan/index"
+		},
+		"depends": {
+			"acl": [ "luci-app-cqlan" ]
+		}
+	}
+}

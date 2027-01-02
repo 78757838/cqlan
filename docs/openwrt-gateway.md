@@ -70,3 +70,43 @@
 - 修正后的结论：
   - OpenWrt 网关端重启自恢复能力本身 OK（自启、配置/密钥保持、fw4 规则重放、路由同步全自动）；
   - 重启后约 21 分钟不通分两段：① 服务端 `state.json` 落盘不一致导致绑定/token 失效（已在上文记录，待服务端修复）；② 服务端 rawgre 重启后的约 10 分钟里收不到 home 的 GRE（`15:08:28`→`15:18:03`），疑似 88 侧 OpenWrt（`192.168.88.254`）对 proto 47 的 conntrack/NAT 旧条目未失效（generic protocol 超时），建议对 proto 47 做 `notrack`/无状态转发，或服务端 rawgre 重启时清相关 conntrack 条目；此条未最终证实，待服务端继续验证。
+
+---
+
+## LuCI 管理页面（2027-01-02，家用 OpenWrt 0.9.2-beta 实机）
+
+`packaging/openwrt/luci-app-cqlan/` 给 OpenWrt 网关客户端加一个原生 LuCI 页（菜单「服务 → CQ-LAN 网关」），替代独立的 `http://<路由器>:8099` 端口入口。页面用 LuCI 现代 JS 视图，经 rpcd `file.exec` 调 `cqgw` CLI（不新增守护进程、不新开端口）。
+
+### 安装
+
+把 `packaging/openwrt/luci-app-cqlan/` 整个目录拷到路由器（如 `/tmp/luci-app-cqlan`），登录后执行：
+
+```sh
+sh /tmp/luci-app-cqlan/install.sh              # 安装/更新
+sh /tmp/luci-app-cqlan/install.sh --uninstall  # 卸载（保留 cqgw 与配置）
+sh /tmp/luci-app-cqlan/install.sh --keep-web   # 不改内置状态页监听
+```
+
+安装脚本会：
+1. 复制 3 个文件：`/usr/share/luci/menu.d/luci-app-cqlan.json`、`/usr/share/rpcd/acl.d/luci-app-cqlan.json`、`/www/luci-static/resources/view/cqlan/index.js`；
+2. 清 `/tmp/luci-modulecache` 与 `/tmp/luci-indexcache*`，重启 rpcd、reload uhttpd；
+3. 默认把 `web.listen` 改成 `127.0.0.1:8099` 并重启 cqgw —— 8099 不再对局域网开放，统一从 LuCI（80/443）进入。
+
+### 页面内容
+
+| 分区 | 内容 |
+|---|---|
+| 连接状态 | 状态徽标（已连接/连接中/未连接/已停止）、站点、服务端、隧道 IP、外层网卡、本机 LAN、allow_lan、设备激活、密钥指纹、防火墙后端、rawgre PID/重启次数、运行时长、最近错误；每 8 秒轮询 |
+| 路由 | `routes_source` / rev / 同步时间、路由 chips、路由错误 |
+| 连通性探测 | 目标 / 可达 / RTT / 时间 |
+| 共享与网络设置 | allow_lan、lan_cidrs、srcif、lan_if、lan_ip、probe_targets、dns_resolver、mtu、keepalive、routes；保存走 `cqgw set`（差量）→ SIGHUP 重载；按钮：保存并应用、重启网关服务、重新读取 |
+| 导入新邀请 | 粘贴 `cqlan://` 链接或 `.cqlan` JSON（JSON 写入 `/tmp/cqlan-invite.json`）→ `cqgw import` → `/etc/init.d/cqgw restart` |
+
+ACL（`acl.d/luci-app-cqlan.json`）：`/usr/bin/cqgw` exec（read/write）、`/etc/init.d/cqgw` exec（write）、`/tmp/cqlan-invite.json` write（write）。
+
+### 实测记录（2027-01-02）
+
+- 页面渲染（Argon 主题，Edge 无头）：菜单「服务 → CQ-LAN 网关」出现，状态/路由/探测/表单正常，无 JS 报错；未登录时页面 403 属正常；
+- 保存：keepalive 10s→12s（`config.json` 落盘、daemon 重载、rawgre PID 变化、状态回到已连接）→ 10s 复原；无改动时提示「没有改动」；
+- 8099：改 `127.0.0.1:8099` 后 `netstat` 仅 127.0.0.1 监听，LAN 访问 `http://192.168.200.254:8099/` 失败（curl 000），LuCI 页面不受影响；
+- 已知缺口：cqgw 的运行日志只在内存 ring（`/api/logs`）不进 syslog，LuCI 页暂不展示日志（保留 `last_error` 与探测结果）。
