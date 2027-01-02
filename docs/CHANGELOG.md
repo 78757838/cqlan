@@ -2,18 +2,17 @@
 
 用户要求（2027-01-02）：**每次有新进度都要留好版本，相应的文档、`http://192.168.88.61:8088/portal` 页面、GitHub 都要同步更新**。本文件是第 1 处（版本），其余三处见 [release-sync.md](release-sync.md)。
 
-- 条目由 `H:/tools/cq-lan/scripts/sync_progress.py` 自动追加，最新在最上；`<!-- SYNC:ENTRIES -->
-
-## v0.10.1（2027-01-02）
-
-- 进度：门户页显示最近更新 + 版本/文档/页面/GitHub 四处同步机制
-- 提交：5ee3be6
-- 同步：文档 / 门户页面 / GitHub Release
-` 为插入锚点，勿删。
+- 条目由 `H:/tools/cq-lan/scripts/sync_progress.py` 自动追加，最新在最上；`<!-- SYNC:ENTRIES -->` 为插入锚点，勿删（脚本只匹配独立成行的锚点）。
 - 版本号规则：正式版本 `vX.Y.Z`（打 tag 触发 `.github/workflows/release.yml` 自动出包）；LuCI 包构建版本 `<版本>-r1`；滚动预发布 `luci-app-latest` 始终对应 main 最新构建。
 - 门户页面的「最近更新」区块直接渲染本文件（`CHANGELOG.md` 同步到 `CT127:/var/lib/cqlan/downloads/`），因此本文件同时是页面内容源。
 
 <!-- SYNC:ENTRIES -->
+
+## v0.10.1（2027-01-02）
+
+- 进度：门户页显示最近更新 + 版本/文档/页面/GitHub 四处同步机制
+- 提交：`4da7a31`（tag `v0.10.1`，基线 `5ee3be6`）；收尾文档同步提交 `2496d448`
+- 同步：文档 / 门户页面 / GitHub Release（14 资产）/ 滚动预发布 `luci-app-latest`
 
 ## v0.10.0-r1（2027-01-02，LuCI 包构建版，非独立 tag）
 
