@@ -4,7 +4,7 @@ CQ-LAN 通用异地组网：**服务端一键部署** + **Karing 终端订阅** 
 
 - **个人客户端**（手机 / 平板 / 电脑）：使用 [Karing](https://github.com/KaringX/karing) 导入本服务端生成的订阅链接（VLESS+REALITY，内置分流规则、品牌响应头、一键导入深链）。
 - **网关客户端**（把所在局域网共享进虚拟局域网，统一内核 `cqgw` + 状态页/手动配置/路由同步/一次性设备绑定）：
-  - OpenWrt：`packaging/openwrt/install-gateway-openwrt.sh`；管理页可在 LuCI「系统 → 软件包 → 上传软件包…」直接上传 `packaging/openwrt/dist/luci-app-cqlan-0.10.0-r1.apk`（apk 系统）或 `luci-app-cqlan_0.10.0-r1_all.ipk`（opkg 系统），装完走「服务 → CQ-LAN 网关」
+  - OpenWrt：`packaging/openwrt/install-gateway-openwrt.sh`；管理页从 [Releases](https://github.com/78757838/cqlan/releases) 下载 `luci-app-cqlan-*.apk`（apk 系统）或 `luci-app-cqlan_*_all.ipk`（opkg 系统，均由 CI 自动构建发布），在 LuCI「系统 → 软件包 → 上传软件包…」直接上传，装完走「服务 → CQ-LAN 网关」
   - 群晖 DSM：`cqlan-gateway-<ver>.spk` + SSH 一次性初始化（`packaging/synology/`）
   - 飞牛 fnOS：`CQ-LAN-fnos-rawgrefnos-2.0.0.fpk`（应用中心手动安装，`packaging/fnos/`）
   - Linux 通用：`scripts/install-gateway.sh`
@@ -33,7 +33,7 @@ internal/wintun/      wintun.dll 纯 Go 绑定
 docs/                 文档（部署方式、服务端配置、邀请格式、订阅协议、各平台客户端、迁移）
 packaging/systemd/    systemd 单元（cqlan.service、rawgre.service）
 packaging/docker/     Dockerfile + docker-compose.yml + entrypoint（host 网络 + TUN）
-packaging/openwrt/    OpenWrt 服务端一键安装 + 网关客户端安装脚本（procd + fw4 + nftables）+ 打包器 build_packages.py
+packaging/openwrt/    OpenWrt 服务端一键安装 + 网关客户端安装脚本（procd + fw4 + nftables）+ CI/本地打包器 build-luci-packages.sh、build_packages.py
 packaging/openwrt/luci-app-cqlan/  OpenWrt 网关客户端 LuCI 管理页（服务 → CQ-LAN 网关；menu.d/acl.d/view + install.sh + mkpkg-apk.sh + 钩子脚本）
 packaging/openwrt/dist/  LuCI 后台可直接上传安装的成品包：签名 .apk（apk-tools 3）、.ipk（opkg）、公钥 cqlan.rsa.pub
 packaging/synology/   群晖 DSM SPK 构建脚本（网关 cqlan-gateway + 服务端 cqlan-server）+ setup 脚本

@@ -7,7 +7,8 @@
 # apk-tools-static (Alpine) or the OpenWrt SDK apk binary both work.
 #
 # Usage:
-#   sh mkpkg-apk.sh [--apk-bin /path/to/apk] --key /path/to/private.key [--output FILE]
+#   sh mkpkg-apk.sh [--apk-bin /path/to/apk] --key /path/to/private.key \
+#                   [--version 0.10.0-r1] [--output FILE]
 #
 # The matching public key must be trusted by the target router
 # (/etc/apk/keys/cqlan.rsa.pub) or `apk add` rejects the package as UNTRUSTED.
@@ -16,7 +17,7 @@ set -eu
 SRC="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 APK_BIN="${APK_BIN:-apk}"
 KEY=""
-OUT="luci-app-cqlan-0.10.0-r1.apk"
+OUT=""
 VER="0.10.0-r1"
 ARCH="noarch"
 PKG="luci-app-cqlan"
@@ -27,6 +28,7 @@ while [ $# -gt 0 ]; do
 		--apk-bin) APK_BIN="$2"; shift 2 ;;
 		--key) KEY="$2"; shift 2 ;;
 		--output) OUT="$2"; shift 2 ;;
+		--version) VER="$2"; shift 2 ;;
 		-h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) echo "unknown option: $1" >&2; exit 2 ;;
 	esac
@@ -34,6 +36,7 @@ done
 
 [ -n "$KEY" ] || { echo "error: --key <private signing key> is required" >&2; exit 1; }
 [ -f "$KEY" ] || { echo "error: key not found: $KEY" >&2; exit 1; }
+[ -n "$OUT" ] || OUT="luci-app-cqlan-${VER}.apk"
 for f in menu.d/luci-app-cqlan.json acl.d/luci-app-cqlan.json view/index.js apk-post-install.sh apk-pre-deinstall.sh; do
 	[ -f "$SRC/$f" ] || { echo "error: missing $SRC/$f" >&2; exit 1; }
 done
@@ -51,7 +54,7 @@ chmod 644 "$work/usr/share/luci/menu.d/luci-app-cqlan.json" \
 "$APK_BIN" mkpkg \
 	--info "name:$PKG" --info "version:$VER" --info "arch:$ARCH" \
 	--info "description:$DESC" \
-	--info 'url:https://github.com/moonandsky/CQ-LAN' --info 'license:MIT' \
+	--info 'url:https://github.com/78757838/cqlan' --info 'license:MIT' \
 	--info "origin:$PKG" --info 'maintainer:CQ-LAN' \
 	--info 'depends:luci-base' \
 	--script "post-install:$SRC/apk-post-install.sh" \

@@ -18,6 +18,25 @@ jobs:
           go-version: "1.22"
       - run: go vet ./...
       - run: go test ./...
+
+      - name: Build LuCI app packages (.apk / .ipk)
+        env:
+          CQLAN_APK_SIGN_KEY: ${{ secrets.CQLAN_APK_SIGN_KEY }}
+        run: |
+          set -euo pipefail
+          VER="${GITHUB_REF_NAME#v}"
+          if [ -z "${CQLAN_APK_SIGN_KEY}" ]; then
+            echo "::error::repository secret CQLAN_APK_SIGN_KEY is missing; cannot sign luci-app-cqlan.apk"
+            exit 1
+          fi
+          printf '%s\n' "${CQLAN_APK_SIGN_KEY}" > "$RUNNER_TEMP/cqlan-apk-sign.key"
+          chmod 600 "$RUNNER_TEMP/cqlan-apk-sign.key"
+          sh packaging/openwrt/build-luci-packages.sh \
+            --version "${VER}-r1" \
+            --key "$RUNNER_TEMP/cqlan-apk-sign.key" \
+            --out-dir dist
+          rm -f "$RUNNER_TEMP/cqlan-apk-sign.key"
+
       - name: Build release tarballs
         run: |
           set -euo pipefail
@@ -69,7 +88,7 @@ jobs:
             --out "dist/cqlan-server-${VER}.spk"
           sh packaging/fnos/build-server-fpk.sh --bin-dir server-bin --version "${VER}" \
             --out "dist/CQ-LAN-fnos-cqlanserver-${VER}.fpk"
-          (cd dist && sha256sum *.tar.gz CQ-LAN.exe *.spk *.fpk > SHA256SUMS)
+          (cd dist && sha256sum *.tar.gz CQ-LAN.exe *.spk *.fpk *.apk *.ipk cqlan.rsa.pub > SHA256SUMS)
           ls -la dist
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

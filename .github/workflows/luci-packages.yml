@@ -1,0 +1,103 @@
+name: luci-app-packages
+
+# Builds the LuCI "Services > CQ-LAN" app installers on every relevant change.
+#   - .ipk : opkg-based OpenWrt (LuCI 后台「系统 → 软件包 → 上传软件包…」)
+#   - .apk : apk-tools 3 / v3 ADB container, RSA signed (OpenWrt 24.10+/25.12)
+# The signed .apk is verified with the shipped public key inside the build
+# container. On main the artifacts are also published to a rolling prerelease
+# (tag `luci-app-latest`) so they can be downloaded from the Releases page
+# without waiting for the next version tag.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packaging/openwrt/**"
+      - ".github/workflows/luci-packages.yml"
+      - ".github/workflows/release.yml"
+  pull_request:
+    paths:
+      - "packaging/openwrt/**"
+      - ".github/workflows/luci-packages.yml"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "package version-revision, e.g. 0.10.0-r1"
+        required: false
+        default: "0.10.0-r1"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate LuCI sources
+        run: |
+          set -euo pipefail
+          for f in packaging/openwrt/luci-app-cqlan/menu.d/luci-app-cqlan.json \
+                   packaging/openwrt/luci-app-cqlan/acl.d/luci-app-cqlan.json; do
+            python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f"
+          done
+          node -e "new Function(require('fs').readFileSync('packaging/openwrt/luci-app-cqlan/view/index.js','utf8'))"
+          for f in packaging/openwrt/build-luci-packages.sh \
+                   packaging/openwrt/luci-app-cqlan/mkpkg-apk.sh \
+                   packaging/openwrt/luci-app-cqlan/apk-post-install.sh \
+                   packaging/openwrt/luci-app-cqlan/apk-pre-deinstall.sh; do
+            sh -n "$f"
+          done
+          python3 -m py_compile packaging/openwrt/build_packages.py
+
+      - name: Build .ipk and signed .apk
+        env:
+          CQLAN_APK_SIGN_KEY: ${{ secrets.CQLAN_APK_SIGN_KEY }}
+        run: |
+          set -euo pipefail
+          VER="${{ inputs.version || '0.10.0-r1' }}"
+          if [ -z "${CQLAN_APK_SIGN_KEY}" ]; then
+            echo "::error::repository secret CQLAN_APK_SIGN_KEY is missing." \
+                 "Add the RSA private key matching packaging/openwrt/dist/cqlan.rsa.pub" \
+                 "at Settings > Secrets and variables > Actions > Repository secrets."
+            exit 1
+          fi
+          printf '%s\n' "${CQLAN_APK_SIGN_KEY}" > "$RUNNER_TEMP/cqlan-apk-sign.key"
+          chmod 600 "$RUNNER_TEMP/cqlan-apk-sign.key"
+          sh packaging/openwrt/build-luci-packages.sh \
+            --version "$VER" \
+            --key "$RUNNER_TEMP/cqlan-apk-sign.key" \
+            --out-dir out
+          rm -f "$RUNNER_TEMP/cqlan-apk-sign.key"
+          (cd out && sha256sum *.apk *.ipk cqlan.rsa.pub > SHA256SUMS)
+          cat out/SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luci-app-cqlan-packages
+          path: |
+            out/*.apk
+            out/*.ipk
+            out/cqlan.rsa.pub
+            out/SHA256SUMS
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish rolling prerelease
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view luci-app-latest >/dev/null 2>&1; then
+            gh release create luci-app-latest \
+              --prerelease \
+              --title "LuCI 管理页（最新构建）" \
+              --notes "Rolling build of the CQ-LAN LuCI app packages. Upload the .apk (apk-tools 3) or .ipk (opkg) via LuCI 系统 → 软件包 → 上传软件包…. The apk signing public key is cqlan.rsa.pub (install-gateway-openwrt.sh installs it automatically)."
+          fi
+          gh release upload luci-app-latest out/*.apk out/*.ipk out/cqlan.rsa.pub out/SHA256SUMS --clobber

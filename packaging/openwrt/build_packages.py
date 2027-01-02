@@ -16,7 +16,10 @@ the official `apk mkpkg` applet:
 and place dist/cqlan.rsa.pub in the router's /etc/apk/keys/ once.
 
 Usage:
-  python packaging/openwrt/build_packages.py [--output FILE]
+  python packaging/openwrt/build_packages.py [--version VER] [--output FILE]
+
+The package revision (default 0.10.0-r1) can be overridden with --version so
+the release workflow can derive it from the git tag, e.g. --version 0.11.0-r1.
 """
 import argparse
 import gzip
@@ -91,7 +94,7 @@ def ar_member(name, data):
     return hdr.encode("ascii") + data + (b"\n" if len(data) % 2 else b"")
 
 
-def build_ipk(output):
+def build_ipk(output, ver=VER):
     entries = payload()
     data_gz = gzip_bytes(tar_bytes(entries))
     installed = sum(len(d) for _, d, _, isdir in entries if not isdir)
@@ -102,7 +105,7 @@ def build_ipk(output):
         "Section: luci\n"
         "Architecture: %s\n"
         "Installed-Size: %d\n"
-        "Description: %s\n" % (PKG, VER, ARCH, installed, DESC)
+        "Description: %s\n" % (PKG, ver, ARCH, installed, DESC)
     ).encode("utf-8")
     control_gz = gzip_bytes(tar_bytes([
         ("./", b"", 0o755, True),
@@ -121,12 +124,14 @@ def build_ipk(output):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--output", default=os.path.join(DIST, "%s_%s_%s.ipk" % (PKG, VER, ARCH)))
+    ap.add_argument("--version", default=VER)
+    ap.add_argument("--output")
     args = ap.parse_args()
-    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
-    blob = build_ipk(args.output)
+    output = args.output or os.path.join(DIST, "%s_%s_%s.ipk" % (PKG, args.version, ARCH))
+    os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
+    blob = build_ipk(output, args.version)
     print("%-70s %7d bytes  sha256=%s" % (
-        os.path.basename(args.output), len(blob), hashlib.sha256(blob).hexdigest()[:16]))
+        os.path.basename(output), len(blob), hashlib.sha256(blob).hexdigest()[:16]))
     print("For the apk-tools 3 .apk package use luci-app-cqlan/mkpkg-apk.sh (see --help).")
 
 

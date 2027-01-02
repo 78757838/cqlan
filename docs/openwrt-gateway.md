@@ -94,7 +94,7 @@ sh /tmp/luci-app-cqlan/install.sh --keep-web   # 不改内置状态页监听
 
 ### 安装包（LuCI 后台直接上传）
 
-`packaging/openwrt/dist/` 内提供两个成品包，装完即在「服务」菜单出现 CQ-LAN 网关，不需要 SSH、不需要记 `:8099` 端口：
+成品包可直接从 [GitHub Releases](https://github.com/78757838/cqlan/releases) 下载（v0.10.0 及其后每个版本 tag 都附带），另有滚动预发布 `luci-app-latest` 始终提供 main 分支最新构建；仓库内 `packaging/openwrt/dist/` 是本地重新构建的输出目录。装完即在「服务」菜单出现 CQ-LAN 网关，不需要 SSH、不需要记 `:8099` 端口：
 
 | 文件 | 适用固件 | 格式 |
 |---|---|---|
@@ -116,16 +116,34 @@ OK: 94.3 MiB in 385 packages
 
 包内即上述 3 个文件 + post-install / pre-deinstall 钩子（清 LuCI 缓存、把 `web.listen` 收回环、reload uhttpd、异步重启 rpcd——同步重启会杀掉正在执行安装命令的 rpcd 会话）。
 
-**重新打包**：
+**自动构建（GitHub Actions）**
+
+| Workflow | 触发 | 产物去向 |
+|---|---|---|
+| `.github/workflows/luci-packages.yml` | `main` 上 `packaging/openwrt/**` 变动、PR、`workflow_dispatch` | Actions artifact `luci-app-cqlan-packages`；`main`/手动触发时同步更新滚动预发布 `luci-app-latest` |
+| `.github/workflows/release.yml` | push `v*` tag | `.apk` / `.ipk` / `cqlan.rsa.pub` 连同 `SHA256SUMS` 一起进该版本 Release |
+
+两个 workflow 都调用 `packaging/openwrt/build-luci-packages.sh`：
 
 ```sh
-# .ipk（纯本地，不需 SDK）
-python packaging/openwrt/build_packages.py
+sh packaging/openwrt/build-luci-packages.sh \
+  --version 0.10.0-r1 --key /path/to/cqlan-apk-sign.key --out-dir dist
+```
+
+脚本做三件事：`build_packages.py` 生成 `.ipk`；用 `apk mkpkg`（优先 `--apk-bin`/本机 `apk`，否则 `alpine:edge` 容器里的 `apk-tools-static`）生成签名 `.apk`；在容器内用 `packaging/openwrt/dist/cqlan.rsa.pub` 执行 `apk verify`，并核对私钥与公钥是否匹配，不匹配直接失败，避免发布路由器不信任的包。
+
+一次性前提：仓库 Secret `CQLAN_APK_SIGN_KEY`（Settings → Secrets and variables → Actions → Repository secrets → New repository secret）存放与 `packaging/openwrt/dist/cqlan.rsa.pub` 对应的 RSA 私钥 PEM 全文；私钥只在 CI 运行时写入 `$RUNNER_TEMP`，用完即删，绝不进仓库。缺失时 workflow 直接报错退出。
+
+**手动重新打包**（等价命令）：
+
+```sh
+# 只要 .ipk（纯本地，不需 SDK）
+python packaging/openwrt/build_packages.py --version 0.10.0-r1
 
 # .apk（需要带 mkpkg applet 的 apk-tools 3，例如 Alpine 的 apk-tools-static 或 OpenWrt SDK 的 apk）
 sh packaging/openwrt/luci-app-cqlan/mkpkg-apk.sh \
   --apk-bin /path/to/apk --key /path/to/cqlan-apk-sign.key \
-  --output packaging/openwrt/dist/luci-app-cqlan-0.10.0-r1.apk
+  --version 0.10.0-r1 --output packaging/openwrt/dist/luci-app-cqlan-0.10.0-r1.apk
 ```
 
 坑位记录：apk-tools 3 只吃 v3 ADB 容器（老式 `control.tar.gz + data.tar.gz` 拼接的 v2 包会报 `unexpected end of file` / `v2 package format error`）；`arch` 必须是 `noarch` 或 `/etc/apk/arch` 中列出的架构，写 `all` 会 `uninstallable`；`apk mkpkg` 的 `--info` 字段是单字母风格的长名（`name/version/arch/description/depends/...`），脚本用 `--script 'post-install:文件'` 传入。
