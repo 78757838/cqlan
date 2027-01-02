@@ -45,7 +45,14 @@ type portalData struct {
 	QuickLinks    []portalQuickLink
 	ShowInternal  bool
 	ShowGatewayDL bool
+	ReleaseNote   string
 }
+
+// releaseNoteFile is the optional changelog placed in the downloads directory.
+// The portal renders its latest lines so the public page always shows the
+// current release/progress without rebuilding the binary.
+const releaseNoteFile = "CHANGELOG.md"
+const releaseNoteMaxLines = 40
 
 func (s *Server) buildPortalData(cfg *config.Config, showInternal bool) portalData {
 	base := strings.TrimRight(cfg.PortalURL, "/")
@@ -69,11 +76,21 @@ func (s *Server) buildPortalData(cfg *config.Config, showInternal bool) portalDa
 		{Name: "Karing · iOS（App Store，需非大陆区 Apple ID）", URL: "https://apps.apple.com/app/karing/id6472431552", Note: "iPhone / iPad"},
 		{Name: "Karing · Windows / macOS / Linux（官方发布页）", URL: "https://github.com/KaringX/karing/releases/latest", Note: "电脑"},
 	}
+	// Latest progress, published as a plain changelog in the downloads dir.
+	if cfg.Portal.DownloadsDir != "" {
+		if b, err := os.ReadFile(cfg.Portal.DownloadsDir + "/" + releaseNoteFile); err == nil {
+			lines := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
+			if len(lines) > releaseNoteMaxLines {
+				lines = lines[:releaseNoteMaxLines]
+			}
+			d.ReleaseNote = strings.TrimRight(strings.Join(lines, "\n"), "\n")
+		}
+	}
 	// Local files mounted at /downloads/.
 	if cfg.Portal.DownloadsDir != "" {
 		if entries, err := os.ReadDir(cfg.Portal.DownloadsDir); err == nil {
 			for _, e := range entries {
-				if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+				if e.IsDir() || strings.HasPrefix(e.Name(), ".") || e.Name() == releaseNoteFile {
 					continue
 				}
 				fi, err := e.Info()
@@ -121,6 +138,16 @@ func downloadNote(name string) string {
 		return "Linux 网关客户端安装脚本（SSH 执行）"
 	case strings.HasSuffix(n, ".sh") && strings.Contains(n, "server"):
 		return "服务端一键安装脚本（全新机器部署用）"
+	case strings.HasSuffix(n, "cqlan.rsa.pub"):
+		return "apk 签名公钥（装 LuCI .apk 前放入 /etc/apk/keys/）"
+	case strings.EqualFold(n, "sha256sums"):
+		return "安装包 SHA256 校验和"
+	case strings.EqualFold(n, releaseNoteFile):
+		return "版本更新记录"
+	case strings.HasPrefix(n, "luci-app-cqlan") && strings.HasSuffix(n, ".apk"):
+		return "OpenWrt LuCI 管理页安装包（apk 包管理器，需先装 cqlan.rsa.pub）"
+	case strings.HasPrefix(n, "luci-app-cqlan") && strings.HasSuffix(n, ".ipk"):
+		return "OpenWrt LuCI 管理页安装包（opkg 上传安装）"
 	case strings.HasSuffix(n, ".apk"):
 		return "Karing 安卓安装包（个人客户端）"
 	case strings.HasSuffix(n, ".fpk"):

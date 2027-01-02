@@ -1,0 +1,74 @@
+# 进度同步流程（版本 / 文档 / 门户页面 / GitHub）
+
+用户规则（2027-01-02）：**每次有新进度都要留好版本，相应的文档，`http://192.168.88.61:8088/portal` 页面，还有 GitHub 都要同步更新**。四处必须同批完成，不允许只改其中一两处。
+
+## 四处落点
+
+| # | 对象 | 落点 | 负责内容 |
+|---|---|---|---|
+| 1 | 版本 | [CHANGELOG.md](CHANGELOG.md) + `v*` tag | 版本台账条目（版本号 / 日期 / commit / 内容）；够格时打 tag 触发 GitHub Actions 自动 Release |
+| 2 | 文档 | 仓库 `docs/*`、工作区 `H:\tools\cq-lan\README.md`、`.workbuddy\memory\<日期>.md` | 进度、实测结论、待办、状态块（README 内 `<!-- SYNC:STATUS-BEGIN/END -->`） |
+| 3 | 页面 | `http://192.168.88.61:8088/portal`（CT127=192.168.88.61，公网映射 `http://198712161.xyz:18088/portal`） | 下载目录 `CT127:/var/lib/cqlan/downloads` 中的新成品与 `CHANGELOG.md`；模板/文案改动进 `internal/web/portal.go`、`portal.html` |
+| 4 | GitHub | `github.com/78757838/cqlan` | `git add/commit/push`；Release 资产与说明；滚动预发布 `luci-app-latest` |
+
+## 门户页面的同步机制
+
+- `/portal` 由服务端内嵌模板 `internal/web/portal.html` 渲染，`internal/web/portal.go` 的 `buildPortalData` 扫描 `cfg.Portal.DownloadsDir`（生产为 `/var/lib/cqlan/downloads`）自动生成下载列表；页脚 `服务端版本 v{{.Version}}` 来自编译时 `-ldflags -X main.Version=...`。
+- `downloadNote(name)` 推断每个文件的说明；`luci-app-cqlan-*.apk` / `.ipk`、`cqlan.rsa.pub`、`SHA256SUMS` 有专门文案。
+- 下载目录中的 `CHANGELOG.md` 会被渲染成页面「最近更新」区块（最多 40 行，`html/template` 自动转义），且不会重复出现在下载列表里。**因此把台账同步到下载目录，就等于把进度发布到页面**，无需重新编译服务端。
+- 只在下载目录放文件，不重启服务、不影响现网隧道；旧版服务端（v0.9.0）不会显示「最近更新」区块，但下载列表仍会立即刷新。
+
+## 一键同步
+
+```bash
+unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY   # 本机默认代理会拦 88 网段与 GitHub
+python H:/tools/cq-lan/scripts/sync_progress.py \
+  --version 0.10.1 \
+  --note "门户页显示最近更新 + 四处同步流程" \
+  --tag --from-release v0.10.1 --wait-release 600
+```
+
+脚本按 版本台账 → 文档 → GitHub（push/tag/Release）→ 页面 的顺序执行，最后打印 ✅/⚠️ 校验清单。常用参数：
+
+| 参数 | 作用 |
+|---|---|
+| `--version` / `--note` | 必填，版本号与本次进度说明 |
+| `--status` | 替换工作区 README 的状态块（多行文本） |
+| `--tag` | 打 `v<version>` tag 并 push，触发 `release.yml` 自动构建全平台包 |
+| `--from-release TAG` | 先把该 Release 的 `.apk` / `.ipk` / 公钥 / 校验和拉到 `packaging/openwrt/dist/`，再同步到门户 |
+| `--assets FILE...` | 额外上传到 `v<version>` Release 并同步到门户下载目录 |
+| `--wait-release N` | 轮询最多 N 秒等 Release 资产出现 |
+| `--no-docs` / `--no-portal` / `--no-github` | 只执行其中几步（排障用） |
+| `--dry-run` | 打印动作不落盘 |
+
+## 手工分步（脚本不可用时）
+
+```bash
+# 1 版本：编辑 docs/CHANGELOG.md 追加条目；必要时打 tag
+cd H:/tools/cq-lan/cqlan
+git tag -a v0.10.1 -m "v0.10.1: <进度说明>" && git push origin v0.10.1
+
+# 2 文档：更新 README 状态块、相关 docs、.workbuddy/memory/<日期>.md
+
+# 3 页面：上传新成品与台账
+python H:/tools/cq-lan/scripts/ct127_put.py H:/tools/cq-lan/cqlan/docs/CHANGELOG.md /var/lib/cqlan/downloads/CHANGELOG.md
+python H:/tools/cq-lan/scripts/ct127_put.py <新包> /var/lib/cqlan/downloads/<新包>
+curl -s http://192.168.88.61:8088/portal | grep '<新包>'
+
+# 4 GitHub：提交并核对 Release 资产
+git add -A && git commit -m "docs: <进度说明>" && git push origin main
+python H:/tools/cq-lan/scripts/gh_release_upload.py v0.10.1 <额外资产...>
+```
+
+校验：`sha256sum -c SHA256SUMS`、页面出现新文件与「最近更新」、`git rev-list --left-right --count origin/main...HEAD` 为 `0	0`、Release 资产数与 `SHA256SUMS` 一致。
+
+## 版本与发布约定
+
+- 打 `v*` tag → `.github/workflows/release.yml` 构建 6 架构 Linux 包、`CQ-LAN.exe`、网关/服务端 SPK、fnOS fpk，以及签名的 LuCI `.apk` / `.ipk`（需 Secret `CQLAN_APK_SIGN_KEY`），用 `softprops/action-gh-release` 发布并生成 Release Notes。
+- `packaging/openwrt/**` 变更 → `.github/workflows/luci-packages.yml` 构建 LuCI 包并刷新滚动预发布 `luci-app-latest`（4 资产 + `SHA256SUMS`）。
+- 门户下载目录里的包应与 `v<最新版>` Release（或 `luci-app-latest`）一致；同步后 `SHA256SUMS` 也要一并更新，避免页面上的校验和对不上。
+
+## ⚠️ 需要单独确认的操作
+
+- **生产 CT127 服务端升级**：替换 `/usr/local/bin/cqlan`（或 unit 指定的路径）并 `systemctl restart cqlan` 会短暂中断现网三站点隧道，且页脚版本号才会变成新版。属于影响面大的操作，先讲后果并等确认再执行；仅同步下载目录不需要升级。
+- **门户页面模板/逻辑改动**：需 `go test ./...` → 编译 `GOOS=linux GOARCH=amd64 go build -ldflags "-X main.Version=<ver>" ./cmd/cqlan` → 上传二进制 → 重启服务，同样按上条处理。

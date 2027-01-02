@@ -113,6 +113,13 @@
     </div>
   </div>
 
+  {{if .ReleaseNote}}
+  <h2 class="sec"><span class="bar"></span>最近更新 <small>版本与进度记录，随每次发布同步</small></h2>
+  <div class="note">
+    <pre style="margin:0;font:inherit;white-space:pre-wrap;word-break:break-word;color:#4c586c">{{.ReleaseNote}}</pre>
+  </div>
+  {{end}}
+
   <h2 class="sec"><span class="bar"></span>接入流程 <small>先下载客户端，再由管理员生成连接信息，最后导入客户端</small></h2>
   <div class="steps">
     <div class="step">

@@ -64,7 +64,7 @@ cqlan site invite win-zhang --out win-zhang.cqlan
 ```
 
 - 订阅：`GET /sub/<token>`（sing-box JSON，Karing 直接导入；响应头 `isp-name` / `isp-url` / `Subscription-Userinfo`）
-- 门户 `GET /portal`：公开的**客户端下载与接入指引页**（Karing 各平台下载 / 本站安装包 / 三步接入流程，不含任何连接信息或密钥）；内网/VPN 访问时额外显示快捷入口。连接信息统一在登录后的 `/admin` 管理后台生成与下载。
+- 门户 `GET /portal`：公开的**客户端下载与接入指引页**（Karing 各平台下载 / 本站安装包 / 三步接入流程，不含任何连接信息或密钥）；内网/VPN 访问时额外显示快捷入口。下载列表自动扫描 `portal.downloads_dir`，该目录下的 `CHANGELOG.md` 会渲染成页面「最近更新」区块（进度随发布同步）。连接信息统一在登录后的 `/admin` 管理后台生成与下载。
 - 路由同步：`GET /api/routes/<site-token>`；站点侧脚本 `scripts/cqlan-route-sync.sh`（OpenWrt / NAS / Debian 通用 POSIX sh，按 rev 增量增删路由）
 - 管理后台：`/admin`（用户/站点增删、禁用、轮换凭证、生成邀请与二维码；变更自动同步到 sing-box/rawgre 并重启）
 - 准入加固：VLESS 服务端目的地址白名单（默认仅内网网段，`vless.allow_internet` 可关）；rawgre 校验内层源地址属于该 peer 隧道 IP/LAN；禁用/轮换用户立即生效
@@ -79,6 +79,8 @@ cqlan site invite win-zhang --out win-zhang.cqlan
 
 | 文档 | 内容 |
 |---|---|
+| [docs/CHANGELOG.md](docs/CHANGELOG.md) | **版本与进度台账**（每次新进度的第 1 处落点，同时是门户「最近更新」内容源） |
+| [docs/release-sync.md](docs/release-sync.md) | **进度同步流程**：版本 / 文档 / 门户页面 / GitHub 四处同步，一键脚本与校验 |
 | [docs/deploy.md](docs/deploy.md) | 部署方式（bare/VM/CT/Docker/OpenWrt/云主机）、端口要求、`cqlan doctor`、卸载 |
 | [docs/server-todo.md](docs/server-todo.md) | 服务端后续待办（HTTPS、设备绑定、流量统计、后台编辑等） |
 | [docs/client-plan.md](docs/client-plan.md) | 客户端方案与落地进度（cqgw 网关内核、各平台安装包、状态页） |

@@ -167,3 +167,10 @@ ACL（`acl.d/luci-app-cqlan.json`）：`/usr/bin/cqgw` exec（read/write）、`/
 - 8099：改 `127.0.0.1:8099` 后 `netstat` 仅 127.0.0.1 监听，LAN 访问 `http://192.168.200.254:8099/` 失败（curl 000），LuCI 页面不受影响；
 - 安装包（2027-01-02）：`apk` 签名包经 LuCI「系统 → 软件包 → 上传软件包…」实机安装成功（`apk verify` 返回 OK、`apk info --contents` 列出 3 个文件、无 JS 报错），安装后「服务 → CQ-LAN 网关」页面显示已连接；`apk del luci-app-cqlan` 可干净卸载；`.ipk` 结构已用 Python 校验（ar + control/data tar）。
 - 已知缺口：cqgw 的运行日志只在内存 ring（`/api/logs`）不进 syslog，LuCI 页暂不展示日志（保留 `last_error` 与探测结果）。
+
+## CI 自动打包 / Releases / 进度同步（2027-01-02）
+
+- 工作流：`luci-packages.yml`（`packaging/openwrt/**` 变更、PR、`workflow_dispatch`）构建并上传 artifact，再刷新滚动预发布 `luci-app-latest`；`release.yml` 在 `v*` tag 时把 `${GITHUB_REF_NAME#v}-r1` 版本的签名 `.apk` / `.ipk` / 公钥 / `SHA256SUMS` 一起发布；`ci.yml` 扩展了 `packaging/openwrt/luci-app-cqlan/*.sh` 的 shell 语法检查。签名私钥来自 GitHub Secret `CQLAN_APK_SIGN_KEY`（用户已配置）。
+- 校验结果：run `53289246176` attempt 2 成功；`luci-app-latest` 4 资产（`cqlan.rsa.pub` 451B、CI 新 `.apk` 6805B、`.ipk` 6720B、`SHA256SUMS` 274B），`sha256sum -c` 全 OK；`apk verify OK`，`apk adbdump` 显示 `arch=noarch`、`depends=luci-base`、真实 url；`v0.10.0` Release 已补传同名 4 资产（共 14 个），下载均 200。
+- 真机回归（家用 OpenWrt 200.254）：先 `apk del luci-app-cqlan` 卸载本地包，再从 `luci-app-latest` 取 CI 包，经 LuCI「系统 → 软件包 → 上传软件包…」上传安装成功；安装后 `web.listen` 仍为 `127.0.0.1:8099`、`cqgw status` connected（rawgre pid 28502），LuCI 六区块正常，截图存于工作区 `_ci_luci_install.png` / `_ci_luci_page.png`。
+- 进度同步规则：每次新进度需同时更新 [CHANGELOG.md](CHANGELOG.md)（版本）、本文档与工作区 README、门户 `http://192.168.88.61:8088/portal`（下载目录 + `CHANGELOG.md`「最近更新」区块）、GitHub（push + Release）。流程与一键脚本见 [release-sync.md](release-sync.md)。
