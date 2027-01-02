@@ -44,7 +44,7 @@ python H:/tools/cq-lan/scripts/sync_progress.py \
 | `--no-docs` / `--no-portal` / `--no-github` | 只执行其中几步（排障用） |
 | `--dry-run` | 打印动作不落盘 |
 
-批量上传由 `scripts/ct127_put_batch.py` 在**单个 PVE SSH 会话**里完成（`local|remote[|mode]` 参数）——PVE SSH 在短时间内连续登录会报 `Error reading SSH protocol banner`，逐文件建连接会失败。
+批量上传由 `scripts/ct127_put_batch.py` 在**单个 PVE SSH 会话**里完成（`local|remote[|mode]` 参数）——PVE SSH 在短时间内连续登录会报 `Error reading SSH protocol banner`，逐文件建连接会失败。`sync_progress.py` 自动带上 `--gen-sha`：上传完成后在同一会话内用 `sha256sum` 重新生成 `/var/lib/cqlan/downloads/SHA256SUMS`（只列目录里真实存在的文件并 `sha256sum -c` 自检），因此页面上的校验和永远与实际可下载文件一致，不会出现 Release 全量 `SHA256SUMS` 在本地目录里大量 `FAILED open or read`。
 
 ## 手工分步（脚本不可用时）
 
@@ -78,6 +78,10 @@ python H:/tools/cq-lan/scripts/gh_release_upload.py v0.10.1 <额外资产...>
 - 本机 `http_proxy=127.0.0.1:52891` 会拦 88 网段与 GitHub，所有命令前先 `unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY`；GitHub 偶发 `Failed to connect to github.com:443`，用 `curl --retry 5 --retry-all-errors` 或稍后重试。
 - `git push origin <tag>` 失败而 `api.github.com` 可用时，可用 REST API 创建 tag ref：`POST /repos/78757838/cqlan/git/refs`，body `{"ref":"refs/tags/v0.10.1","sha":"<commit>"}`，返回 201 即触发 `release.yml`（与 push tag 等价）。
 - 细粒度 PAT 无 `actions:write` 时 `workflow_dispatch` 返回 `403 Resource not accessible by personal access token`，改用 `--rolling` 直接刷新 `luci-app-latest`。
+- **`git push` 不可用时优先用 `scripts/gh_sync_tree.py`**：它用 Git Data API 把本地 HEAD 整棵树一次性建成 tree + commit，再 `PATCH /git/refs/heads/main`，只产生**一次 push 事件**。逐文件 `PUT /contents/<file>` 虽然也能同步，但每个文件都会触发一次 CI，中间态树（例如 `admin.go` 已引用新 handler 而 `overview.go` 还没上传）会让 `go vet ./...` 失败，出现一串红色 run（2027-01-02 v0.10.2 实测：9 个文件 → 5 个中间态 ci failure，最终 main 的 ci 与 release 均 success）。用法：
+  ```bash
+  python H:/tools/cq-lan/scripts/gh_sync_tree.py --message "feat: ..." --tag v0.10.3 --dry-run
+  ```
 - PVE SSH（`198712161.xyz:18022`）有间歇访问控制：banner 会返回 `Not allowed at this time`，连续登录报 `Error reading SSH protocol banner`。`ct127_put_batch.py` 与 `ct127_upgrade.py` 都用单会话 + 探测等待（`--wait N`）规避；不要拆成多个 SSH 连接。
 
 ## 生产服务端升级（2027-01-02 已执行，v0.9.0 → v0.10.1）
@@ -88,8 +92,8 @@ python H:/tools/cq-lan/scripts/gh_release_upload.py v0.10.1 <额外资产...>
 cd H:/tools/cq-lan && unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
 # 只读预检（打印 ExecStart 路径 / 当前版本 / 服务与健康 / rawgre / 磁盘 / 下载目录）
 python scripts/ct127_upgrade.py --preflight-only
-# 正式升级（--bin 默认 cqlan/build/cqlan-0.10.1-linux-amd64）
-python scripts/ct127_upgrade.py --version 0.10.1 --wait 600
+# 正式升级（--bin 默认 cqlan/build/cqlan-0.10.1-linux-amd64；--bak-suffix 指定备份名）
+python scripts/ct127_upgrade.py --bin cqlan/build/cqlan-0.10.2-linux-amd64 --version 0.10.2 --bak-suffix v0101 --wait 600
 ```
 
 关键约束（都已在脚本内实现）：
