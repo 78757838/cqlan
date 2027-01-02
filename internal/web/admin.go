@@ -165,6 +165,10 @@ func (s *Server) handleAdminSub(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin/login", http.StatusFound)
 	case path == "action" && r.Method == http.MethodPost:
 		s.handleAdminAction(w, r, c)
+	case path == "api/overview":
+		s.handleAdminOverview(w, r, c)
+	case path == "api/restart":
+		s.handleAdminRestart(w, r, c)
 	case strings.HasPrefix(path, "qr/"):
 		s.handleAdminQR(w, r, c, strings.TrimPrefix(path, "qr/"))
 	case strings.HasPrefix(path, "site/") && strings.HasSuffix(path, ".cqlan"):
