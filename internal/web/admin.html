@@ -108,6 +108,31 @@
   #modal.show{display:flex}
   #modal .inner{background:#fff;border-radius:18px;padding:16px;max-width:min(92vw,420px);width:100%;text-align:center}
   #modal img{width:100%;max-width:360px;border-radius:10px;display:block;margin:0 auto}
+
+  /* live status panel */
+  .ov-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:10px;font-size:13.5px}
+  .ov-head .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(15,157,88,.14);flex:none}
+  .ov-head .dot.off{background:var(--bad);box-shadow:0 0 0 3px rgba(217,48,37,.14)}
+  .ov-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+  .ov-item{background:#f8f9fc;border:1px solid var(--line);border-radius:11px;padding:9px 11px;min-width:0}
+  .ov-item span{display:block;color:var(--muted);font-size:11.5px}
+  .ov-item b{display:block;font-size:13px;font-weight:650;word-break:break-all;line-height:1.55}
+  .ov-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+  .ov-actions .hint{font-size:11.5px;color:var(--muted)}
+  .ov-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);background:#fff}
+  table.ov{width:100%;border-collapse:collapse;font-size:12.5px;min-width:840px}
+  table.ov th,table.ov td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+  table.ov th{color:var(--muted);font-weight:600;font-size:11.5px;white-space:nowrap;background:#f8f9fc}
+  table.ov tr:last-child td{border-bottom:0}
+  table.ov td.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px}
+  .badge{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:650;padding:2px 9px;border-radius:999px;white-space:nowrap}
+  .badge.on{background:#e7f6ee;color:var(--ok)}
+  .badge.off{background:#fdecea;color:var(--bad)}
+  .badge.on::before,.badge.off::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+  .ov-note{font-size:11.5px;color:var(--muted);margin-top:8px}
+  .svc{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:7px;background:#eef2f9;color:#485468;margin-right:5px}
+  .svc.active{background:#e7f6ee;color:var(--ok)}
+  .svc.inactive{background:#fdecea;color:var(--bad)}
 </style>
 </head>
 <body>
@@ -136,6 +161,36 @@
     <div class="stat"><b>{{if .AllowInternet}}允许公网出口{{else}}仅内网白名单{{end}}</b>
       <span>{{len .AllowedCIDRs}} 个可访问网段 · 限制在服务端执行</span></div>
   </div>
+
+  <h2 class="sec"><span class="bar"></span>服务端状态 <small>运行时指标 · 每 10 秒自动刷新 · 支持手动重启</small></h2>
+  <div class="card" id="ov-server-card">
+    <div class="ov-head"><span class="dot" id="ov-dot"></span><b id="ov-summary">正在读取运行状态…</b><span id="ov-svc"></span></div>
+    <div class="ov-grid" id="ov-server"></div>
+    <div class="ov-actions">
+      <button class="btn small" type="button" onclick="refreshOverview(true)">立即刷新</button>
+      <button class="btn small danger" type="button" onclick="restartServer()">重启服务端</button>
+      <span class="hint">重启会短暂中断所有客户端隧道（通常数秒），请先确认没有正在进行的配置变更。</span>
+    </div>
+  </div>
+
+  <h2 class="sec"><span class="bar"></span>客户端在线状态 <small>网关客户端在线 / 延迟 / 设备信息 · 由服务端主动探测隧道地址</small></h2>
+  <div class="ov-wrap">
+    <table class="ov">
+      <thead><tr><th>名称</th><th>类型</th><th>隧道地址</th><th>在线</th><th>延迟</th><th>丢包</th><th>设备绑定</th><th>共享网段</th><th>最后活跃</th><th>最后 IP</th></tr></thead>
+      <tbody id="ov-sites"><tr><td colspan="10" style="color:var(--muted)">正在探测客户端…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="ov-note" id="ov-note"></div>
+
+  <details class="add" style="margin-top:12px">
+    <summary>个人客户端活跃记录（{{len .Users}}）</summary>
+    <div style="overflow-x:auto;padding-bottom:12px">
+      <table class="ov" style="min-width:700px">
+        <thead><tr><th>名称</th><th>状态</th><th>订阅次数</th><th>已用流量</th><th>配额</th><th>到期</th><th>最后活跃</th><th>最后 IP</th><th>User-Agent</th></tr></thead>
+        <tbody id="ov-users"><tr><td colspan="9" style="color:var(--muted)">正在读取…</td></tr></tbody>
+      </table>
+    </div>
+  </details>
 
   <div class="guide">
     <b>都是客户端，只是类型不同</b>
@@ -307,6 +362,65 @@ function copyText(text,btn){
 }
 function fallback(text,done){var ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');done()}catch(e){alert(text)}document.body.removeChild(ta)}
 function zoom(src){var m=document.getElementById('modal');document.getElementById('modal-img').src=src;m.classList.add('show')}
+
+/* ---- live status: /admin/api/overview + /admin/api/restart ---- */
+var OV_CSRF={{.CSRF}};
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function ovItem(label,val){return '<div class="ov-item"><span>'+esc(label)+'</span><b>'+esc(val||'—')+'</b></div>'}
+function ovSvc(name,v){return '<span class="svc '+(v==='active'?'active':'inactive')+'">'+esc(name)+' '+esc(v)+'</span>'}
+function ovBadge(on,text){return '<span class="badge '+(on?'on':'off')+'">'+esc(text)+'</span>'}
+function renderOverview(d){
+  var v=d.server||{},sv=v.services||{};
+  var items=[
+    ovItem('程序版本','v'+v.version),ovItem('运行时长',v.uptime),ovItem('路由版本','r'+v.rev),
+    ovItem('配置文件',v.config_path),ovItem('配置修改时间',v.config_mtime),ovItem('监听地址',v.listen),
+    ovItem('门户地址',v.portal_url),ovItem('公网域名',v.public_host),ovItem('主机 / Go',v.hostname+' · '+v.go_version),
+    ovItem('协程数',String(v.goroutines)),ovItem('系统负载',v.load_avg),ovItem('内存',v.memory),ovItem('磁盘',v.disk),
+    ovItem('隧道接口 '+v.iface+' 接收',v.iface_rx),ovItem('隧道接口 '+v.iface+' 发送',v.iface_tx),
+    ovItem('已登记客户端',v.users+' 个个人 / '+v.sites+' 个网关'),ovItem('检查时间',v.checked_at)
+  ];
+  document.getElementById('ov-server').innerHTML=items.join('');
+  document.getElementById('ov-svc').innerHTML=Object.keys(sv).map(function(k){return ovSvc(k,sv[k])}).join('');
+  var ok=sv.cqlan==='active';
+  document.getElementById('ov-dot').className='dot'+(ok?'':' off');
+  var online=(d.sites||[]).filter(function(x){return x.online}).length;
+  document.getElementById('ov-summary').textContent='cqlan v'+v.version+' · 运行 '+v.uptime+' · 网关客户端 '+online+'/'+(d.sites||[]).length+' 在线 · '+v.checked_at;
+  var rows=(d.sites||[]).map(function(x){
+    var rtt=x.rtt_ms>0?x.rtt_ms.toFixed(2)+' ms':'—';
+    var err=x.probe_err?'<div style="color:var(--muted);font-size:11px">'+esc(x.probe_err)+'</div>':'';
+    return '<tr><td><b>'+esc(x.name)+'</b></td><td>'+esc(x.kind_label)+'</td><td class="mono">'+esc(x.tunnel_ip)+'</td>'+
+      '<td>'+ovBadge(x.online,x.online?'在线':'离线')+'</td><td class="mono">'+rtt+err+'</td>'+
+      '<td class="mono">'+(x.online?'0%':esc(String(x.loss_pct))+'%')+'</td>'+
+      '<td>'+(x.bound?ovBadge(true,'已绑定'):ovBadge(false,'未绑定'))+(x.key_missing?' <span class="tag warn">缺密钥</span>':'')+'</td>'+
+      '<td class="mono">'+esc((x.lan_cidrs||[]).join(', ')||'—')+'</td><td class="mono">'+esc(x.last_seen||'—')+'</td><td class="mono">'+esc(x.last_ip||'—')+'</td></tr>';
+  }).join('');
+  document.getElementById('ov-sites').innerHTML=rows||'<tr><td colspan="10" style="color:var(--muted)">暂无网关客户端</td></tr>';
+  var ur=(d.users||[]).map(function(x){
+    return '<tr><td><b>'+esc(x.name)+'</b>'+(x.remark?' <span style="color:var(--muted)">'+esc(x.remark)+'</span>':'')+'</td>'+
+      '<td>'+ovBadge(x.active,x.status)+'</td><td class="mono">'+esc(String(x.hits))+'</td><td class="mono">'+esc(x.used)+'</td>'+
+      '<td class="mono">'+esc(x.quota)+'</td><td class="mono">'+esc(x.expires)+'</td><td class="mono">'+esc(x.last_seen||'—')+'</td>'+
+      '<td class="mono">'+esc(x.last_ip||'—')+'</td><td class="mono" style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.last_ua||'—')+'</td></tr>';
+  }).join('');
+  document.getElementById('ov-users').innerHTML=ur||'<tr><td colspan="9" style="color:var(--muted)">暂无个人客户端</td></tr>';
+  document.getElementById('ov-note').textContent=(d.probe_note||'')+' · 数据来自 /admin/api/overview，页面每 10 秒自动刷新';
+}
+function refreshOverview(manual){
+  fetch('/admin/api/overview',{cache:'no-store',credentials:'same-origin'})
+   .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()})
+   .then(function(d){renderOverview(d);if(manual)toast('状态已刷新')})
+   .catch(function(e){document.getElementById('ov-summary').textContent='状态读取失败：'+e.message+'（如已退出登录请重新登录）'});
+}
+function restartServer(){
+  if(!confirm('确定重启服务端 cqlan 吗？\n\n所有客户端隧道会短暂中断（通常数秒），正在进行的配置变更可能丢失。'))return;
+  fetch('/admin/api/restart',{method:'POST',credentials:'same-origin',
+    headers:{'X-CSRF-Token':OV_CSRF,'Content-Type':'application/x-www-form-urlencoded'},
+    body:'csrf='+encodeURIComponent(OV_CSRF)})
+   .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j}})})
+   .then(function(x){toast(x.ok?(x.j.message||'重启指令已提交'):(x.j.message||'重启失败'));if(x.ok)setTimeout(function(){refreshOverview(false)},6000)})
+   .catch(function(e){toast('重启请求失败：'+e.message)});
+}
+refreshOverview(false);
+setInterval(function(){refreshOverview(false)},10000);
 </script>
 </body>
 </html>
