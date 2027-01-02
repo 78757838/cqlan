@@ -8,6 +8,15 @@
 
 <!-- SYNC:ENTRIES -->
 
+## v0.10.2（2027-01-02）
+
+- 进度：管理后台 `http://192.168.88.61:8088/admin` 新增「服务端状态」「客户端在线状态」「个人客户端活跃记录」三个区块，并支持**手动重启服务端**。
+- 实现：`internal/web/overview.go` 新增 `GET /admin/api/overview`（服务端运行指标 + 各客户端在线/延迟/设备信息）与 `POST /admin/api/restart`（session + CSRF 保护，先响应后异步重启）；`admin.html` 状态面板 10 秒自动轮询；`disk_unix.go` / `disk_other.go` 跨平台磁盘统计；`overview_test.go` 覆盖 ping 解析、鉴权、API 与重启派发。
+- 数据来源：在线状态与 RTT 由服务端对各站点隧道 IP 发起 ICMP 探测（GRE 无连接状态表可读），结果缓存 8 秒；指标取 `/proc`、`systemctl is-active`、`statfs` 与 `state.json`。
+- 实机：`go test ./...` / `gofmt` / `go vet` 全通过；CT127 部署 v0.10.2（备份 `cqlan.v0101.bak`），页面 17 项指标、3 行站点表，实测 `home-200.254` 5.35ms、`nas` 12.70ms 在线，`fnos` 离线 100% 丢包；无 CSRF 的重启请求返回 403。
+- 文档：[admin-overview.md](admin-overview.md)。
+- 同步：文档 / 门户页面 / GitHub Release。
+
 ## v0.10.1（2027-01-02）
 
 - 进度：门户页显示最近更新 + 版本/文档/页面/GitHub 四处同步机制
