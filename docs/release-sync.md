@@ -38,8 +38,12 @@ python H:/tools/cq-lan/scripts/sync_progress.py \
 | `--from-release TAG` | 先把该 Release 的 `.apk` / `.ipk` / 公钥 / 校验和拉到 `packaging/openwrt/dist/`，再同步到门户 |
 | `--assets FILE...` | 额外上传到 `v<version>` Release 并同步到门户下载目录 |
 | `--wait-release N` | 轮询最多 N 秒等 Release 资产出现 |
+| `--rolling` | 用 dist 里的资产直接刷新滚动预发布 `luci-app-latest`（4 资产 + 4 行 `SHA256SUMS` + 说明），用于 PAT 无 `workflow_dispatch` 权限时 |
+| `--only-version VER` | 页面只同步 dist 中文件名含该版本的 `.apk` / `.ipk`，避免历史包混进下载目录 |
 | `--no-docs` / `--no-portal` / `--no-github` | 只执行其中几步（排障用） |
 | `--dry-run` | 打印动作不落盘 |
+
+批量上传由 `scripts/ct127_put_batch.py` 在**单个 PVE SSH 会话**里完成（`local|remote[|mode]` 参数）——PVE SSH 在短时间内连续登录会报 `Error reading SSH protocol banner`，逐文件建连接会失败。
 
 ## 手工分步（脚本不可用时）
 
@@ -67,6 +71,12 @@ python H:/tools/cq-lan/scripts/gh_release_upload.py v0.10.1 <额外资产...>
 - 打 `v*` tag → `.github/workflows/release.yml` 构建 6 架构 Linux 包、`CQ-LAN.exe`、网关/服务端 SPK、fnOS fpk，以及签名的 LuCI `.apk` / `.ipk`（需 Secret `CQLAN_APK_SIGN_KEY`），用 `softprops/action-gh-release` 发布并生成 Release Notes。
 - `packaging/openwrt/**` 变更 → `.github/workflows/luci-packages.yml` 构建 LuCI 包并刷新滚动预发布 `luci-app-latest`（4 资产 + `SHA256SUMS`）。
 - 门户下载目录里的包应与 `v<最新版>` Release（或 `luci-app-latest`）一致；同步后 `SHA256SUMS` 也要一并更新，避免页面上的校验和对不上。
+
+## 网络不稳时的兜底（2027-01-02 实测）
+
+- 本机 `http_proxy=127.0.0.1:52891` 会拦 88 网段与 GitHub，所有命令前先 `unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY`；GitHub 偶发 `Failed to connect to github.com:443`，用 `curl --retry 5 --retry-all-errors` 或稍后重试。
+- `git push origin <tag>` 失败而 `api.github.com` 可用时，可用 REST API 创建 tag ref：`POST /repos/78757838/cqlan/git/refs`，body `{"ref":"refs/tags/v0.10.1","sha":"<commit>"}`，返回 201 即触发 `release.yml`（与 push tag 等价）。
+- 细粒度 PAT 无 `actions:write` 时 `workflow_dispatch` 返回 `403 Resource not accessible by personal access token`，改用 `--rolling` 直接刷新 `luci-app-latest`。
 
 ## ⚠️ 需要单独确认的操作
 
