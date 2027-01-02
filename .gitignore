@@ -23,6 +23,7 @@ state.json
 
 # local build outputs
 /build/
+packaging/openwrt/dist/
 
 # python
 __pycache__/
