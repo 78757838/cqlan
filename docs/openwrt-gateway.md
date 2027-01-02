@@ -92,6 +92,44 @@ sh /tmp/luci-app-cqlan/install.sh --keep-web   # 不改内置状态页监听
 2. 清 `/tmp/luci-modulecache` 与 `/tmp/luci-indexcache*`，重启 rpcd、reload uhttpd；
 3. 默认把 `web.listen` 改成 `127.0.0.1:8099` 并重启 cqgw —— 8099 不再对局域网开放，统一从 LuCI（80/443）进入。
 
+### 安装包（LuCI 后台直接上传）
+
+`packaging/openwrt/dist/` 内提供两个成品包，装完即在「服务」菜单出现 CQ-LAN 网关，不需要 SSH、不需要记 `:8099` 端口：
+
+| 文件 | 适用固件 | 格式 |
+|---|---|---|
+| `luci-app-cqlan-0.10.0-r1.apk` | OpenWrt 24.10+/25.12（`apk` 包管理器，apk-tools 3） | v3 ADB 容器，RSA-SHA256 签名，`arch=noarch`，依赖 `luci-base` |
+| `luci-app-cqlan_0.10.0-r1_all.ipk` | 旧版 OpenWrt（`opkg`） | ar 归档（debian-binary / control.tar.gz / data.tar.gz），`Architecture=all` |
+| `cqlan.rsa.pub` | apk 系统 | CQ-LAN 包签名公钥（可公开） |
+
+**安装步骤**：LuCI →「系统 → 软件包」→「上传软件包…」→ 选对应文件 →「上传」→「安装」→「关闭」。实测（家用 OpenWrt 0.9.2-beta / apk 3.0.5）后台输出：
+
+```
+apk add /tmp/upload.apk
+(1/1) Installing luci-app-cqlan (0.10.0-r1)
+Executing luci-app-cqlan-0.10.0-r1.post-install
+* CQ-LAN LuCI app installed (Services > CQ-LAN)
+OK: 94.3 MiB in 385 packages
+```
+
+**一次性前提**：apk 会校验签名，`cqlan.rsa.pub` 必须放在路由器 `/etc/apk/keys/`（文件名随意）；`packaging/openwrt/install-gateway-openwrt.sh` 在 apk 系统上会自动写入。没有公钥时后台上传会报 `UNTRUSTED signature`。旧版 opkg 不校验签名，`.ipk` 可直接上传安装。
+
+包内即上述 3 个文件 + post-install / pre-deinstall 钩子（清 LuCI 缓存、把 `web.listen` 收回环、reload uhttpd、异步重启 rpcd——同步重启会杀掉正在执行安装命令的 rpcd 会话）。
+
+**重新打包**：
+
+```sh
+# .ipk（纯本地，不需 SDK）
+python packaging/openwrt/build_packages.py
+
+# .apk（需要带 mkpkg applet 的 apk-tools 3，例如 Alpine 的 apk-tools-static 或 OpenWrt SDK 的 apk）
+sh packaging/openwrt/luci-app-cqlan/mkpkg-apk.sh \
+  --apk-bin /path/to/apk --key /path/to/cqlan-apk-sign.key \
+  --output packaging/openwrt/dist/luci-app-cqlan-0.10.0-r1.apk
+```
+
+坑位记录：apk-tools 3 只吃 v3 ADB 容器（老式 `control.tar.gz + data.tar.gz` 拼接的 v2 包会报 `unexpected end of file` / `v2 package format error`）；`arch` 必须是 `noarch` 或 `/etc/apk/arch` 中列出的架构，写 `all` 会 `uninstallable`；`apk mkpkg` 的 `--info` 字段是单字母风格的长名（`name/version/arch/description/depends/...`），脚本用 `--script 'post-install:文件'` 传入。
+
 ### 页面内容
 
 | 分区 | 内容 |
@@ -109,4 +147,5 @@ ACL（`acl.d/luci-app-cqlan.json`）：`/usr/bin/cqgw` exec（read/write）、`/
 - 页面渲染（Argon 主题，Edge 无头）：菜单「服务 → CQ-LAN 网关」出现，状态/路由/探测/表单正常，无 JS 报错；未登录时页面 403 属正常；
 - 保存：keepalive 10s→12s（`config.json` 落盘、daemon 重载、rawgre PID 变化、状态回到已连接）→ 10s 复原；无改动时提示「没有改动」；
 - 8099：改 `127.0.0.1:8099` 后 `netstat` 仅 127.0.0.1 监听，LAN 访问 `http://192.168.200.254:8099/` 失败（curl 000），LuCI 页面不受影响；
+- 安装包（2027-01-02）：`apk` 签名包经 LuCI「系统 → 软件包 → 上传软件包…」实机安装成功（`apk verify` 返回 OK、`apk info --contents` 列出 3 个文件、无 JS 报错），安装后「服务 → CQ-LAN 网关」页面显示已连接；`apk del luci-app-cqlan` 可干净卸载；`.ipk` 结构已用 Python 校验（ar + control/data tar）。
 - 已知缺口：cqgw 的运行日志只在内存 ring（`/api/logs`）不进 syslog，LuCI 页暂不展示日志（保留 `last_error` 与探测结果）。

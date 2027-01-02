@@ -26,7 +26,8 @@
 - [x] **可插拔服务控制**：`server.yaml` 的 `service.control` 让 `cqlan apply`/后台变更在非 systemd 环境调用自定义控制器重启 sing-box/rawgre；修复 `cqlan apply` 忽略 `vless.config_path` 的问题。
 - [ ] **Docker 实跑 + 预构建镜像**：Dockerfile/compose 已有但未在真实 Docker 宿主验证；Release 流程增加推送 ghcr（或国内镜像）。
 - [x] **OpenWrt 网关 LuCI 管理页**：`packaging/openwrt/luci-app-cqlan/`（服务 → CQ-LAN 网关；状态/路由/探测/共享设置/导入邀请，2027-01-02 家用 OpenWrt 0.9.2-beta 实机验证，见 docs/openwrt-gateway.md）
-- [ ] **OpenWrt 打包**：除 `install-openwrt.sh` 外提供 ipk/apk 包（把 luci-app-cqlan 一并打包，或让 install-gateway-openwrt.sh 自动安装 LuCI 页）与服务端 LuCI 状态页；VLESS 需约 110MB 空间（sing-box 93MB），小闪存设备只能 `--skip-vless`。
+- [x] **OpenWrt 打包（LuCI 页 ipk/apk）**：`packaging/openwrt/dist/` 提供 `luci-app-cqlan-0.10.0-r1.apk`（apk-tools 3 v3 ADB，签名，公钥 `cqlan.rsa.pub`）与 `luci-app-cqlan_0.10.0-r1_all.ipk`（opkg）；LuCI「系统 → 软件包 → 上传软件包…」直接装，2027-01-02 家用 OpenWrt 实机通过；`install-gateway-openwrt.sh` 自动写入 apk 公钥；复现脚本 `luci-app-cqlan/mkpkg-apk.sh` + `build_packages.py`，见 docs/openwrt-gateway.md
+- [ ] **服务端 LuCI 状态页**：`install-openwrt.sh` 装的服务端仍无 LuCI 管理页（仅网关客户端有）；VLESS 需约 110MB 空间（sing-box 93MB），小闪存设备只能 `--skip-vless`。
 - [ ] **网关日志进 syslog**：cqgw 运行日志目前在内存 ring（仅 `/api/logs`），LuCI 页与 `logread` 看不到；加 syslog 输出后可在 LuCI 页展示日志
 - [ ] **sing-box 版本管理**：固定 1.14.9，下载默认 GitHub（国内需 `SINGBOX_URL`/代理）；增加版本检查/升级命令；评估精简构建。
 - [ ] **IPv6**：隧道、ACL、路由、订阅分流目前仅 IPv4。

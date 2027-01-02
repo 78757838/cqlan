@@ -235,6 +235,25 @@ EOF
 chmod 755 /etc/init.d/cqgw
 say "+ /etc/init.d/cqgw"
 
+# apk-based OpenWrt (24.10+/25.12) verifies package signatures when installing
+# an .apk from LuCI's "Upload Package..." dialog. Trust the CQ-LAN signing key
+# so the LuCI app package can be uploaded and installed with no SSH/CLI step.
+if [ -d /etc/apk/keys ]; then
+  cat > /etc/apk/keys/cqlan.rsa.pub <<'EOF'
+-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAryIddx0M/YrtUlUuQ1X4
+ckRbNAzoT6WxzNHk9RubOSckOMxRgtXlg4YV4HvRmMOsvMa4TN07ZHRqElZzmNta
+lM+X7stWX4pAPEGmT3+ohovBHGuA7HO7Ns2p+r3Rbf21hgc71ntWlqZdYmZKafua
+dDbEJtMizk1fJa0kHK0fhZPtYcezKpOWeKNsfeJVn0syEIbALJaj/ejCUu7TVu0E
+wgObZqtB4p7LyhZ0N2Aj6SqChTKKGe9i99h9uXygAeoVNaeDURMeazYszwZahtd6
+hBCRcc4eG2s1Nr/3otCk1WTb+I6pl9mhDfK3Opj21pioesvPHf/QZOT9x2TY+WHL
+LQIDAQAB
+-----END PUBLIC KEY-----
+EOF
+  chmod 644 /etc/apk/keys/cqlan.rsa.pub
+  say "+ /etc/apk/keys/cqlan.rsa.pub (CQ-LAN apk signing key)"
+fi
+
 # OpenWrt's lan zone accepts input, but the fw4 zone managed by cqgw requires
 # the firewall reload cqgw performs itself; nothing else to configure here.
 if [ "$NO_START" = "0" ]; then
@@ -252,7 +271,9 @@ case "$WEB_LISTEN" in
   127.0.0.1:*|localhost:*) say "Status page : http://$WEB_LISTEN/   (loopback only)" ;;
   *) say "Status page : http://<router-LAN-IP>:${WEB_LISTEN##*:}/   (listening on $WEB_LISTEN)" ;;
 esac
-say "LuCI page   : 服务 → CQ-LAN 网关   (install: sh packaging/openwrt/luci-app-cqlan/install.sh on the router)"
+say "LuCI page   : 系统 → 软件包 → 上传软件包… → dist/luci-app-cqlan-0.10.0-r1.apk (apk 系统)"
+say "              或 dist/luci-app-cqlan_0.10.0-r1_all.ipk (opkg 系统)；装完在 服务 → CQ-LAN 网关"
+say "              也可在路由器执行: sh packaging/openwrt/luci-app-cqlan/install.sh"
 say "CLI         : cqgw status --config $CFG"
 say "              cqgw set --config $CFG allow_lan=true   # or use the LuCI page"
 say "If allow_lan=on, the router shares its LAN with the virtual network via fw4 zone cqlan_gw."
