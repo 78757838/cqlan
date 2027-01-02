@@ -81,6 +81,7 @@ cqlan site invite win-zhang --out win-zhang.cqlan
 |---|---|
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | **版本与进度台账**（每次新进度的第 1 处落点，同时是门户「最近更新」内容源） |
 | [docs/release-sync.md](docs/release-sync.md) | **进度同步流程**：版本 / 文档 / 门户页面 / GitHub 四处同步，一键脚本与校验 |
+| [docs/admin-overview.md](docs/admin-overview.md) | 管理后台状态面板：服务端状态、客户端在线/延迟/设备信息、手动重启（v0.10.2） |
 | [docs/deploy.md](docs/deploy.md) | 部署方式（bare/VM/CT/Docker/OpenWrt/云主机）、端口要求、`cqlan doctor`、卸载 |
 | [docs/server-todo.md](docs/server-todo.md) | 服务端后续待办（HTTPS、设备绑定、流量统计、后台编辑等） |
 | [docs/client-plan.md](docs/client-plan.md) | 客户端方案与落地进度（cqgw 网关内核、各平台安装包、状态页） |
